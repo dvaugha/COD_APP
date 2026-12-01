@@ -761,7 +761,7 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v4.4";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v4.5";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
@@ -1831,6 +1831,7 @@ function renderLive(){
   document.getElementById("liveFillBtn").style.display = PRACTICE ? "" : "none";
 }
 function liveGo(h){
+  liveCancelAdvance();
   liveHole = h;
   S.current.carts[curCart].liveHole = h;
   save(); renderLive();
@@ -1840,17 +1841,35 @@ function liveSet(pi, v){
   var ct = S.current.carts[curCart], pl = ct.players[pi];
   pl.scores[liveHole] = v; pl.np[liveHole] = false;
   ct.confirmed = false; ct.liveUsed = true;
-  if (ct.players.every(function(p){ return holeEntered(p, liveHole); })) {
-    speak("Hole " + (liveHole + 1) + " complete");
-    var o2 = playOrder(startIdxOf(S.current)), p2 = o2.indexOf(liveHole);
-    if (p2 < 17) { liveHole = o2[p2 + 1]; ct.liveHole = liveHole; }
-  }
+  liveAfterEntry();
   save(); renderLive();
+}
+/* v4.5 (Dan's ask, Nov 30, 2026): when a hole fills up, wait 3 seconds
+   before auto-advancing to the next hole. If the last score in needs one
+   more stroke (a bogey tapped, a double meant), the keeper can still tap
+   + on the same hole — any further entry on the hole restarts the
+   3-second count. Clearing a score or moving by hand cancels the move. */
+var liveAdvanceTimer = null;
+function liveCancelAdvance(){ if (liveAdvanceTimer) { clearTimeout(liveAdvanceTimer); liveAdvanceTimer = null; } }
+function liveAfterEntry(){
+  var ct = S.current.carts[curCart];
+  var wasPending = !!liveAdvanceTimer;
+  liveCancelAdvance();
+  if (!ct.players.every(function(p){ return holeEntered(p, liveHole); })) return;
+  if (!wasPending) speak("Hole " + (liveHole + 1) + " complete");
+  var from = liveHole, cartRef = ct;
+  liveAdvanceTimer = setTimeout(function(){
+    liveAdvanceTimer = null;
+    if (!S.current || S.current.carts[curCart] !== cartRef || liveHole !== from) return;
+    var o2 = playOrder(startIdxOf(S.current)), p2 = o2.indexOf(liveHole);
+    if (p2 < 17) { liveHole = o2[p2 + 1]; cartRef.liveHole = liveHole; save(); renderLive(); }
+  }, 3000);
 }
 function liveClear(pi){
   var ct = S.current.carts[curCart], pl = ct.players[pi];
   pl.scores[liveHole] = null; pl.np[liveHole] = false;
   ct.confirmed = false;
+  liveCancelAdvance();
   save(); renderLive();
 }
 /* Practice-only fast-forward (v2.1): fill this hole and the next four for the
@@ -1871,6 +1890,7 @@ function liveFill5(){
     }
   });
   ct.confirmed = false; ct.liveUsed = true;
+  liveCancelAdvance();
   liveHole = order[Math.min(lastPos + 1, 17)]; ct.liveHole = liveHole;
   save(); renderLive();
 }
@@ -2803,19 +2823,32 @@ function renderKLive(){
   document.getElementById("kNextBtn").disabled = (pos === 17);
   document.getElementById("kFillBtn").style.display = PRACTICE ? "" : "none";
 }
-function kGo(h){ kHole = h; K.hole = h; kSave(); renderKLive(); }
+function kGo(h){ kCancelAdvance(); kHole = h; K.hole = h; kSave(); renderKLive(); }
 function kNav(d){ var order = playOrder(kStartIdx()); var pos = order.indexOf(kHole) + d; if (pos < 0 || pos > 17) return; kGo(order[pos]); }
 function kSet(pi, v){
   var pl = K.players[pi];
   pl.scores[kHole] = v; pl.np[kHole] = false;
-  if (K.players.every(function(p){ return holeEntered(p, kHole); })) {
-    if (K.spoken !== kHole) { K.spoken = kHole; speak("Hole " + (kHole + 1) + " complete"); }
-    var o2 = playOrder(kStartIdx()), p2 = o2.indexOf(kHole);
-    if (p2 < 17) { kHole = o2[p2 + 1]; K.hole = kHole; }
-  }
+  kAfterEntry();
   kSave(); renderKLive();
 }
-function kClear(pi){ var pl = K.players[pi]; pl.scores[kHole] = null; pl.np[kHole] = false; kSave(); renderKLive(); }
+/* v4.5: the keeper screen gets the same 3-second grace as the collector
+   screen (see liveAfterEntry) — a completed hole waits 3 seconds before
+   moving on; another tap on the hole restarts the count. */
+var kAdvanceTimer = null;
+function kCancelAdvance(){ if (kAdvanceTimer) { clearTimeout(kAdvanceTimer); kAdvanceTimer = null; } }
+function kAfterEntry(){
+  kCancelAdvance();
+  if (!K.players.every(function(p){ return holeEntered(p, kHole); })) return;
+  if (K.spoken !== kHole) { K.spoken = kHole; speak("Hole " + (kHole + 1) + " complete"); }
+  var from = kHole;
+  kAdvanceTimer = setTimeout(function(){
+    kAdvanceTimer = null;
+    if (!K || kHole !== from) return;
+    var o2 = playOrder(kStartIdx()), p2 = o2.indexOf(kHole);
+    if (p2 < 17) { kHole = o2[p2 + 1]; K.hole = kHole; kSave(); renderKLive(); }
+  }, 3000);
+}
+function kClear(pi){ var pl = K.players[pi]; pl.scores[kHole] = null; pl.np[kHole] = false; kCancelAdvance(); kSave(); renderKLive(); }
 /* ---------- COD-style stepper entry (v3.1, Dan's ask Nov 19, 2026) ----------
    Both live screens (collector + keeper) use one row: a big − button, a
    center that shows the score and takes a tap for PAR, and a big + button.
@@ -2853,7 +2886,7 @@ function kStep(pi, d){
   var v = base + d; if (v < 1) v = 1; if (v > 7) v = 7;
   kSet(pi, v);
 }
-function kNP(pi){ var pl = K.players[pi]; if (pl.np[kHole]) { pl.np[kHole] = false; } else { pl.np[kHole] = true; pl.scores[kHole] = null; } kSave(); renderKLive(); }
+function kNP(pi){ var pl = K.players[pi]; if (pl.np[kHole]) { pl.np[kHole] = false; } else { pl.np[kHole] = true; pl.scores[kHole] = null; } if (!K.players.every(function(p){ return holeEntered(p, kHole); })) kCancelAdvance(); kSave(); renderKLive(); }
 function kFill5(){
   if (!PRACTICE || !K) return;
   var pars = kPars(), order = playOrder(kStartIdx()), pos = order.indexOf(kHole), lastPos = Math.min(pos + 4, 17);
@@ -2866,6 +2899,7 @@ function kFill5(){
       pl.scores[h] = v;
     }
   });
+  kCancelAdvance();
   kHole = order[Math.min(lastPos + 1, 17)]; K.hole = kHole;
   kSave(); renderKLive();
 }
