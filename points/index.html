@@ -183,7 +183,7 @@
   <button class="btn btn-amber" id="practiceBtn" onclick="enterPractice()">🧪&nbsp; PRACTICE — TRY THE APP<span class="small">A test copy of the book: run a whole round, learn every screen — nothing real is touched</span></button>
   <button class="btn btn-dark" onclick="openKeeper()">🎯&nbsp; KEEP A GROUP<span class="small">Score one group on this phone — no book here, just the group, checked against paper, with a merge code at the finish</span></button>
   <button class="btn btn-dark" onclick="updateBook()">🔄&nbsp; UPDATE THE BOOK<span class="small" id="syncStatus">Meet the shared book in the cloud — tap after applying a round</span></button>
-  <button class="btn btn-dark" id="dirBtn" style="display:none;" onclick="openDirections()">❓&nbsp; DIRECTIONS<span class="small">How everything works, one job at a time — new, and in practice while we try it out</span></button>
+  <button class="btn btn-dark" id="dirBtn" onclick="openDirections()">❓&nbsp; DIRECTIONS<span class="small">How everything works, one job at a time</span></button>
   <button class="btn btn-dark" onclick="openBackup()">💾&nbsp; BACKUP / RESTORE<span class="small">Move the whole book as one packet — send it to Dan, or bring one back</span></button>
   <button class="btn btn-dark" onclick="openNames()">✏️&nbsp; EDIT NAMES<span class="small">Fix a name everywhere it appears, or take a player out of the book</span></button>
   <button class="btn btn-dark" onclick="openPhones()">📱&nbsp; GROUP NUMBERS<span class="small">Mobile numbers for texting a finished round to the group — kept on this phone only, never in the book</span></button>
@@ -380,7 +380,7 @@
   <button class="btn btn-ghost" onclick="show('v-sheet')">← Back to the sheet</button>
 </div>
 
-<!-- DIRECTIONS (v4.6, practice only) -->
+<!-- DIRECTIONS (v4.6; on every home screen from v4.7) -->
 <div class="view" id="v-directions">
   <div class="card">
     <h2>Directions</h2>
@@ -780,6 +780,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    words: "This is practice, so nothing was shared — but in a
    real round, this tap updates the book for everyone."); the
    PRACTICE guard still returns before any fetch.
+   v4.7 (Dec 2, 2026): DIRECTIONS promoted to the whole app the
+   same evening (Dan, on seeing it in practice: "make it a part
+   of the app ready to go" — Rick checks it out next). The
+   practice gate is gone; the button sits on every home screen.
    ============================================================ */
 var READ_ENDPOINT = "https://points-reader.dvaughan46.workers.dev/";
 
@@ -797,7 +801,7 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v4.6";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v4.7";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
@@ -1035,8 +1039,7 @@ function renderHome(){
   if (sy) sy.textContent = syncStatusText();
   var pb2 = document.getElementById("practiceBtn");
   if (pb2) pb2.style.display = PRACTICE ? "none" : "block";
-  var db2 = document.getElementById("dirBtn");
-  if (db2) db2.style.display = PRACTICE ? "block" : "none";
+  /* v4.7: DIRECTIONS is part of the app now — no practice gate. */
   var hl = document.getElementById("historyList");
   if (!S.rounds.length) hl.innerHTML = '<p style="color:#5b665e;">No rounds yet. The first finished round lands here.</p>';
   else hl.innerHTML = S.rounds.map(function(r){
