@@ -183,6 +183,7 @@
   <button class="btn btn-amber" id="practiceBtn" onclick="enterPractice()">🧪&nbsp; PRACTICE — TRY THE APP<span class="small">A test copy of the book: run a whole round, learn every screen — nothing real is touched</span></button>
   <button class="btn btn-dark" onclick="openKeeper()">🎯&nbsp; KEEP A GROUP<span class="small">Score one group on this phone — no book here, just the group, checked against paper, with a merge code at the finish</span></button>
   <button class="btn btn-dark" onclick="updateBook()">🔄&nbsp; UPDATE THE BOOK<span class="small" id="syncStatus">Meet the shared book in the cloud — tap after applying a round</span></button>
+  <button class="btn btn-dark" id="dirBtn" style="display:none;" onclick="openDirections()">❓&nbsp; DIRECTIONS<span class="small">How everything works, one job at a time — new, and in practice while we try it out</span></button>
   <button class="btn btn-dark" onclick="openBackup()">💾&nbsp; BACKUP / RESTORE<span class="small">Move the whole book as one packet — send it to Dan, or bring one back</span></button>
   <button class="btn btn-dark" onclick="openNames()">✏️&nbsp; EDIT NAMES<span class="small">Fix a name everywhere it appears, or take a player out of the book</span></button>
   <button class="btn btn-dark" onclick="openPhones()">📱&nbsp; GROUP NUMBERS<span class="small">Mobile numbers for texting a finished round to the group — kept on this phone only, never in the book</span></button>
@@ -377,6 +378,27 @@
     <div id="tgBody"></div>
   </div>
   <button class="btn btn-ghost" onclick="show('v-sheet')">← Back to the sheet</button>
+</div>
+
+<!-- DIRECTIONS (v4.6, practice only) -->
+<div class="view" id="v-directions">
+  <div class="card">
+    <h2>Directions</h2>
+    <p>Plain steps for every job in the app, in the order a round happens. Tap your question.</p>
+    <p><b>Two rules that never change:</b> open the app from the home-screen icon — not Safari, they keep separate books — and the paper card always wins.</p>
+    <div id="dirList"></div>
+  </div>
+  <button class="btn btn-ghost" onclick="goHome()">← HOME</button>
+</div>
+
+<!-- DIRECTION PAGE (v4.6) -->
+<div class="view" id="v-dirpage">
+  <div class="card">
+    <h2 id="dirTitle"></h2>
+    <div id="dirBody"></div>
+  </div>
+  <button class="btn btn-dark" onclick="openDirections()">← ALL DIRECTIONS</button>
+  <button class="btn btn-ghost" onclick="goHome()">← HOME</button>
 </div>
 
 <!-- BACKUP / RESTORE -->
@@ -744,6 +766,20 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    only the FIRST recipient from the plain sms: link — the group
    link now uses iOS's multi-recipient form,
    sms:/open?addresses=n1,n2&body=...
+   v4.6 (Dec 2, 2026): DIRECTIONS (Dan's idea, from Rick asking
+   "How does the app get updated?" and not finding APPLY RATINGS —
+   it only exists on a finished round's sheet). A home-page
+   DIRECTIONS button, PRACTICE ONLY for now (Dan's staging: prove
+   it in practice, promote when it earns it), opens an index of
+   question buttons — one per job, in the order a round happens —
+   each opening a short page of steps in the app's own button
+   names. The index renders from DIR_SECTIONS itself so list and
+   pages cannot drift. House rule: a version that changes a flow
+   updates its section in the same ship. And in practice, UPDATE
+   THE BOOK now confirms the step instead of refusing (Dan's
+   words: "This is practice, so nothing was shared — but in a
+   real round, this tap updates the book for everyone."); the
+   PRACTICE guard still returns before any fetch.
    ============================================================ */
 var READ_ENDPOINT = "https://points-reader.dvaughan46.workers.dev/";
 
@@ -761,7 +797,7 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v4.5";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v4.6";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
@@ -856,6 +892,76 @@ function load(){
   S = seedState(); save();
 }
 
+/* ---------- DIRECTIONS (v4.6) ----------
+   The index renders from this one table, so the question list and
+   the pages can never drift apart. Copy is written for a keeper
+   reading cold (Rick), in the app's own button names. */
+var DIR_SECTIONS = [
+  { key: "before", q: "How do I get the book up to date before a round?", title: "Before the round — the book up to date", html:
+    "<p>Always open Points Card from the <b>home-screen icon</b> — not Safari. The icon copy and Safari keep separate books; the icon is the real one.</p>" +
+    "<p>On the home page, tap <b>UPDATE THE BOOK</b> once. It meets the shared book in the cloud: rounds anyone has shared come in, and anything new on this phone goes out.</p>" +
+    "<p>If it says the book is up to date, this phone matches Dan's — you are ready to start the round.</p>" +
+    "<p>In <b>practice</b>, that tap shows a note and shares nothing — practice can never touch the real book. In a real round, that same tap is the share itself.</p>" },
+  { key: "start", q: "How do I start a round?", title: "Starting a round", html:
+    "<p>On the home page, tap <b>NEW ROUND</b>.</p>" +
+    "<p>Check the date, pick the course, and pick the two nines in the order you will play them. If you are going off the back nine first, set <b>Starting hole</b> to Hole 10.</p>" +
+    "<p>The groups come first: tap a group to open it, then tap names below — they pop in. Tap a name inside the group to pop it back out.</p>" +
+    "<p>Mark which group rides with this phone — that is the group this phone keeps live. <b>Flights</b>, if the group wants them, is the checkbox on this screen; it only splits the places, never the groups.</p>" +
+    "<p>Tap <b>START THE ROUND</b>.</p>" },
+  { key: "live", q: "How do I keep scores hole by hole?", title: "Keeping scores live", html:
+    "<p>On the round board, tap <b>ENTER SCORES LIVE</b> on your group. Any group can be entered this way — it is also the easy way to type in a paper card, because the points show as you go.</p>" +
+    "<p>Tap <b>+</b> and <b>−</b> to set each man's score for the hole.</p>" +
+    "<p>When a hole fills up, the app waits <b>3 seconds</b> before moving on — if the last man in needs one more stroke, tap <b>+</b> again and it lands on the same hole.</p>" +
+    "<p>An amber note names a hole somebody missed — tap it to jump back. <b>NP</b> marks a man who did not play a hole.</p>" +
+    "<p>Keep writing the paper card. The paper card is still the record.</p>" },
+  { key: "second", q: "How do I add the other group from their paper card?", title: "The other group — from their paper card", html:
+    "<p>The easy way: put both groups in at the start, in <b>NEW ROUND</b> setup. Then their group is already on the board.</p>" +
+    "<p>If their group is on the board, tap <b>ENTER SCORES LIVE</b> on it after the round and type the card in — the points show as you type, so you can check the card's totals as you go.</p>" +
+    "<p>If the group is not in the round at all: on the home page tap <b>KEEP A GROUP</b>, enter their scores from the paper card, and at the finish tap <b>THE COLLECTOR IS THIS PHONE</b>, then <b>IMPORT THIS GROUP</b> on the round's sheet.</p>" +
+    "<p>You can also photograph their card from the round board and let the app read it — but check every number against the paper before you confirm. Paper wins.</p>" },
+  { key: "finish", q: "How do I finish and apply the ratings?", title: "Finishing — apply the ratings", html:
+    "<p>When every group is in, tap <b>FINISH</b> on the round board.</p>" +
+    "<p>The combined sheet shows every man's gross, points, and place. Places are points against his own rating — that is the game.</p>" +
+    "<p>Check the totals against the paper cards. Each group has a <b>checked against paper</b> box — tick it when the card and the screen agree.</p>" +
+    "<p>Tap <b>APPLY RATINGS</b>. It lives only on this sheet — that is why you will never find it on the home page. Every man's rating becomes his new running average.</p>" +
+    "<p>Wrong tap? The home page has <b>UNDO LAST ROUND'S RATINGS</b> — it puts the book back exactly as it was before that round.</p>" },
+  { key: "share", q: "How do I share the book after a round?", title: "Sharing — update the book", html:
+    "<p>Order matters: <b>APPLY RATINGS</b> first, on the sheet — then share.</p>" +
+    "<p>Back on the home page, tap <b>UPDATE THE BOOK</b>. It meets the shared book in the cloud, and Dan's phone pulls the same book — so his copy matches yours.</p>" +
+    "<p>In <b>practice</b>, that tap shows a note — “This is practice, so nothing was shared” — because practice can never touch the real book. In a real round, that tap is the share.</p>" +
+    "<p>If it says the shared book changed while you were updating, nothing was lost — just tap <b>UPDATE THE BOOK</b> again.</p>" },
+  { key: "wrong", q: "What if something goes wrong?", title: "When something goes wrong", html:
+    "<p>A score is wrong before you finish: go back to the hole and fix it. Nothing is final until <b>APPLY RATINGS</b>.</p>" +
+    "<p>You applied, then spot a mistake: home page, <b>UNDO LAST ROUND'S RATINGS</b> puts the book back. Fix the round, then apply again.</p>" +
+    "<p><b>UPDATE THE BOOK</b> says it cannot settle the book: stop, do not keep tapping, and text Dan. Nothing is lost — the round is safe on this phone.</p>" +
+    "<p>Photograph the paper cards, always. If the app and the paper ever disagree, the paper wins and the app gets fixed.</p>" },
+  { key: "else", q: "Everything else — flights, guests, photos, texts", title: "Everything else", html:
+    "<p><b>FLIGHTS:</b> the checkbox in NEW ROUND setup splits the sheet's places into Flight A and Flight B by average. Groups and carts never change — scoring only.</p>" +
+    "<p><b>A GUEST:</b> in setup, type his name and tap <b>ADD AS GUEST</b>. He plays for points with no rating, shows under “Also played,” and is not ranked. A newcomer joining the book: <b>ADD TO THE BOOK</b> — his first rated round starts his rating.</p>" +
+    "<p><b>PHOTO READ:</b> photograph a paper card from the round board and the app reads the scores in. Check every flagged number against the paper before you confirm — the read is a helper, the paper is the truth.</p>" +
+    "<p><b>TEXT THIS GROUP:</b> on a finished sheet, opens a text to the men who played that round, results typed in. Their numbers live under <b>GROUP NUMBERS</b> on the home page, on this phone only. Attach the sheet picture in Messages by hand.</p>" +
+    "<p><b>BACKUP / RESTORE:</b> the packet is the spare tire. <b>UPDATE THE BOOK</b> is the everyday way the book stays shared.</p>" +
+    "<p><b>EDIT NAMES:</b> fixes a name everywhere it appears, or takes a player out of the book.</p>" }
+];
+function openDirections(){
+  var h = "";
+  DIR_SECTIONS.forEach(function(s){
+    h += '<button class="btn btn-dark" onclick="openDir(\'' + s.key + '\')">' + esc(s.q) + "</button>";
+  });
+  document.getElementById("dirList").innerHTML = h;
+  show("v-directions");
+}
+function openDir(key){
+  for (var i = 0; i < DIR_SECTIONS.length; i++) {
+    if (DIR_SECTIONS[i].key === key) {
+      document.getElementById("dirTitle").textContent = DIR_SECTIONS[i].title;
+      document.getElementById("dirBody").innerHTML = DIR_SECTIONS[i].html;
+      show("v-dirpage");
+      return;
+    }
+  }
+}
+
 /* ---------- navigation ---------- */
 function show(id){
   var vs = document.querySelectorAll(".view");
@@ -929,6 +1035,8 @@ function renderHome(){
   if (sy) sy.textContent = syncStatusText();
   var pb2 = document.getElementById("practiceBtn");
   if (pb2) pb2.style.display = PRACTICE ? "none" : "block";
+  var db2 = document.getElementById("dirBtn");
+  if (db2) db2.style.display = PRACTICE ? "block" : "none";
   var hl = document.getElementById("historyList");
   if (!S.rounds.length) hl.innerHTML = '<p style="color:#5b665e;">No rounds yet. The first finished round lands here.</p>';
   else hl.innerHTML = S.rounds.map(function(r){
@@ -1285,7 +1393,7 @@ function bookFetch(path, payload){
     .then(function(r){ return r.json(); });
 }
 function updateBook(){
-  if (PRACTICE) { window.alert("You're in PRACTICE — updating is turned off here so the practice book can never touch the shared one."); return; }
+  if (PRACTICE) { window.alert("This is practice, so nothing was shared — but in a real round, this tap updates the book for everyone."); return; }
   if (syncBusy) return;
   syncBusy = true;
   var done = function(msg){
