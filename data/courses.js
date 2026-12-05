@@ -52,7 +52,8 @@ const CS_INDEX = {
     "tpcmyrtle": { n: "TPC Myrtle Beach", r: "SC" },
     "tradition": { n: "Tradition Golf Club", r: "SC" },
     "willbrook": { n: "Willbrook Plantation", r: "SC" },
-    "wizard": { n: "The Wizard", r: "SC" }
+    "wizard": { n: "The Wizard", r: "SC" },
+    "crownpark": { n: "Crown Park", r: "SC" }
 };
 
 /**
