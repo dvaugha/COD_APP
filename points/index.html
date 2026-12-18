@@ -784,6 +784,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    same evening (Dan, on seeing it in practice: "make it a part
    of the app ready to go" — Rick checks it out next). The
    practice gate is gone; the button sits on every home screen.
+   v4.8 (Dec 17, 2026): UPDATE THE BOOK guard fix — the sync
+   comparison now ignores the photosDropped housekeeping flag
+   (a phone sets it when it drops a round's embedded card
+   photos to save space), the same way it already ignores the
+   photos themselves. On Dec 17 Dan's phone held the flag on
+   the shared Dec 16 Rivers Edge round, the cloud copy didn't,
+   and the guard stopped his Crow Creek update even though
+   every score matched. Real score differences still stop
+   the update, exactly as before. No flow changes.
    ============================================================ */
 var READ_ENDPOINT = "https://points-reader.dvaughan46.workers.dev/";
 
@@ -801,7 +810,7 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v4.7";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v4.8";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
@@ -1306,7 +1315,7 @@ function syncStatusText(){
 }
 function stripRoundJSON(r){
   var c = clone(r);
-  (c.carts || []).forEach(function(ct){ ct.photoFront = null; ct.photoBack = null; });
+  (c.carts || []).forEach(function(ct){ ct.photoFront = null; ct.photoBack = null; delete ct.photosDropped; });
   return JSON.stringify(c);
 }
 function playersEqual(a, b){
