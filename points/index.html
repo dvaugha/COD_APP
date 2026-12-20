@@ -184,6 +184,7 @@
   <button class="btn btn-dark" onclick="openKeeper()">🎯&nbsp; KEEP A GROUP<span class="small">Score one group on this phone — no book here, just the group, checked against paper, with a merge code at the finish</span></button>
   <button class="btn btn-dark" onclick="updateBook()">🔄&nbsp; UPDATE THE BOOK<span class="small" id="syncStatus">Meet the shared book in the cloud — tap after applying a round</span></button>
   <button class="btn btn-dark" id="dirBtn" onclick="openDirections()">❓&nbsp; DIRECTIONS<span class="small">How everything works, one job at a time</span></button>
+  <button class="btn btn-dark" id="voiceBtn" onclick="toggleVoice()">🔊&nbsp; VOICE: ON<span class="small">The app calls out each finished hole — and speaks up if a hole is forgotten. Tap to turn voice off</span></button>
   <button class="btn btn-dark" onclick="openBackup()">💾&nbsp; BACKUP / RESTORE<span class="small">Move the whole book as one packet — send it to Dan, or bring one back</span></button>
   <button class="btn btn-dark" onclick="openNames()">✏️&nbsp; EDIT NAMES<span class="small">Fix a name everywhere it appears, or take a player out of the book</span></button>
   <button class="btn btn-dark" onclick="openPhones()">📱&nbsp; GROUP NUMBERS<span class="small">Mobile numbers for texting a finished round to the group — kept on this phone only, never in the book</span></button>
@@ -793,6 +794,23 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    and the guard stopped his Crow Creek update even though
    every score matched. Real score differences still stop
    the update, exactly as before. No flow changes.
+   v4.9 (Dec 20, 2026): VOICE ON/OFF SWITCH + HOLE-ENTRY VOICE
+   NOTICE (Dan's ask, after the same notice proved itself in COD
+   v285.19 the same day). Points already spoke "Hole N complete";
+   now a VOICE button on the home page turns ALL of the app's
+   voice off or on (it is ON by default, as before — the choice is
+   kept on this phone only, never in the book). And while a group
+   is being kept live — on the collector's live screen or a
+   keeper's phone — if a hole goes unentered too long, the app
+   speaks up once: "Hole N hasn't been entered yet." The wait is
+   learned from the group's own pace that day (gaps between
+   finished holes, half as long again, never under 12 or over 30
+   minutes; a flat 20 until it has a few holes to learn from), it
+   names the first unentered hole in the order played (back-nine
+   starts handled), and it speaks at most twice about the same
+   hole. In practice the wait is 1 minute, so the notice can be
+   tried without a real round. DIRECTIONS "Keeping scores live"
+   updated in the same ship, per house rule.
    ============================================================ */
 var READ_ENDPOINT = "https://points-reader.dvaughan46.workers.dev/";
 
@@ -810,7 +828,7 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v4.8";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v4.9";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
@@ -926,6 +944,8 @@ var DIR_SECTIONS = [
     "<p>Tap <b>+</b> and <b>−</b> to set each man's score for the hole.</p>" +
     "<p>When a hole fills up, the app waits <b>3 seconds</b> before moving on — if the last man in needs one more stroke, tap <b>+</b> again and it lands on the same hole.</p>" +
     "<p>An amber note names a hole somebody missed — tap it to jump back. <b>NP</b> marks a man who did not play a hole.</p>" +
+    "<p>The app speaks each finished hole — “Hole 7 complete.” If a hole goes unentered too long, it speaks up and names the hole: “Hole 8 hasn't been entered yet.” The wait is not fixed — the app learns your group's pace from the holes already in and gives you about half as long again, so a fast day gets a shorter leash than a slow one. It speaks at most twice about the same hole, and never once every hole is in.</p>" +
+    "<p>All of the voice — the hole calls and the reminder — turns off and on with the <b>VOICE</b> button on the home page. It is on unless somebody turns it off, and the choice stays on that phone.</p>" +
     "<p>Keep writing the paper card. The paper card is still the record.</p>" },
   { key: "second", q: "How do I add the other group from their paper card?", title: "The other group — from their paper card", html:
     "<p>The easy way: put both groups in at the start, in <b>NEW ROUND</b> setup. Then their group is already on the board.</p>" +
@@ -1032,6 +1052,7 @@ function bookTableHTML(book){
   return html + "</table>";
 }
 function renderHome(){
+  if (typeof refreshVoiceBtn === "function") refreshVoiceBtn();
   document.getElementById("bookTable").innerHTML = bookTableHTML(S.players);
   document.getElementById("bookNote").textContent = bookNoteText();
   var sb = document.getElementById("seedBanner");
@@ -2568,8 +2589,31 @@ function toast(msg){
   if (toast._tm) clearTimeout(toast._tm);
   toast._tm = setTimeout(function(){ t.classList.remove("on"); }, 2000);
 }
+/* ---------- voice on/off (v4.9) ----------
+   One switch for ALL of the app's voice: the "Hole N complete"
+   calls and the hole-entry notice below. ON by default (the way
+   the app has always behaved); the choice lives on this phone
+   only, under its own key — never in the book, never synced. */
+var VOICE_LSKEY = "pointscard.voice";
+function voiceOn(){
+  try { return !LS || LS.getItem(VOICE_LSKEY) !== "0"; } catch (e) { return true; }
+}
+function toggleVoice(){
+  var on = !voiceOn();
+  try { if (LS) LS.setItem(VOICE_LSKEY, on ? "1" : "0"); } catch (e) {}
+  refreshVoiceBtn();
+  if (on) speak("Voice on");
+}
+function refreshVoiceBtn(){
+  var b = document.getElementById("voiceBtn");
+  if (!b) return;
+  b.innerHTML = voiceOn()
+    ? '🔊&nbsp; VOICE: ON<span class="small">The app calls out each finished hole — and speaks up if a hole is forgotten. Tap to turn voice off</span>'
+    : '🔇&nbsp; VOICE: OFF<span class="small">No spoken hole calls or reminders on this phone. Tap to turn voice on</span>';
+}
 function speak(text){
   try {
+    if (!voiceOn()) return;
     if (!("speechSynthesis" in window)) return;
     var u = new SpeechSynthesisUtterance(text); u.rate = 1.02;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
@@ -3343,6 +3387,108 @@ openSheetView = function(r){
     sb.innerHTML = finalsHTML(r) + sb.innerHTML;
   }
 };
+
+/* ================================================================
+   v4.9 — HOLE-ENTRY VOICE NOTICE (Dan's ask, Dec 20, 2026; the
+   same notice that proved itself in COD v285.19 earlier that day)
+   While a group is being kept live on THIS phone — the collector's
+   live screen (S.current carts being entered live) or a keeper's
+   group (K) — a quiet poller watches the holes. If the first
+   unentered hole, in the order played, has waited longer than X,
+   the app speaks: "Hole N hasn't been entered yet." X is learned
+   from the group's own pace that day — gaps between finished
+   holes, rolling median of the last five, X = 1.5x that, clamped
+   to 12–30 minutes; a flat 20 until three gaps exist; 1 minute in
+   PRACTICE so the notice can be tried without a real round. At
+   most two speeches about the same hole. The poller only reads
+   state and calls speak() — which the VOICE switch gates — and it
+   hooks no entry function, so no path can bypass it and it cannot
+   break scoring; every step is wrapped so a failure here is
+   silent. Per-group state lives under its own key,
+   pointscard.notice, keyed by a group fingerprint, so a new round
+   starts fresh and yesterday's groups are forgotten after a day.
+   ================================================================ */
+var NOTICE_LSKEY = "pointscard.notice";
+var NOTICE_POLL_MS = 20000;
+function noticeLoadAll(){ try { return JSON.parse(LS.getItem(NOTICE_LSKEY) || "{}") || {}; } catch (e) { return {}; } }
+function noticeSaveAll(m){ try { if (LS) LS.setItem(NOTICE_LSKEY, JSON.stringify(m)); } catch (e) {} }
+function noticeMedian(a){ var b = a.slice().sort(function(x, y){ return x - y; }); var m = Math.floor(b.length / 2); return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; }
+function noticeGroups(){
+  var out = [];
+  try {
+    if (typeof K !== "undefined" && K && K.players && K.players.length && !K.done) {
+      out.push({ fp: "K|" + (K.date || "") + "|" + (K.courseKey || "") + "|" + K.players.map(function(p){ return p.name; }).join("|") + "|" + (K.startHole || 1),
+                 players: K.players, order: playOrder(kStartIdx()) });
+    }
+  } catch (e) {}
+  try {
+    if (typeof S !== "undefined" && S && S.current && !S.current.applied) {
+      var r = S.current, ord = playOrder(startIdxOf(r));
+      (r.carts || []).forEach(function(ct, ci){
+        if (!ct || !ct.liveUsed || ct.confirmed || !ct.players || !ct.players.length) return;
+        out.push({ fp: "C" + ci + "|" + (r.id || "") + "|" + ct.players.map(function(p){ return p.name; }).join("|") + "|" + (r.startHole || 1),
+                   players: ct.players, order: ord });
+      });
+    }
+  } catch (e) {}
+  return out;
+}
+function noticeCheck(nowMs){
+  try {
+    if (!voiceOn()) return;
+    var now = (typeof nowMs === "number") ? nowMs : Date.now();
+    var groups = noticeGroups();
+    var all = noticeLoadAll();
+    var seen = {}, best = null;
+    groups.forEach(function(g){
+      seen[g.fp] = true;
+      var st = all[g.fp];
+      if (!st) st = all[g.fp] = { anchor: now, enteredAt: {}, spoken: {}, seenAt: now };
+      st.seenAt = now;
+      if (!st.enteredAt) st.enteredAt = {};
+      if (!st.spoken) st.spoken = {};
+      if (!st.anchor) st.anchor = now;
+      var complete = [], count = 0, pos, h;
+      for (pos = 0; pos < 18; pos++) {
+        h = g.order[pos];
+        var done = g.players.every(function(pl){ return holeEntered(pl, h); });
+        complete[pos] = done;
+        if (done) { count++; if (!st.enteredAt[pos]) st.enteredAt[pos] = now; }
+      }
+      if (count === 0 && Object.keys(st.enteredAt).length > 0) {
+        st.enteredAt = {}; st.spoken = {}; st.anchor = now;
+        return;   // scores wiped — a fresh group under the same names
+      }
+      if (count >= 18) return;
+      var target = -1;
+      for (pos = 0; pos < 18; pos++) { if (!complete[pos]) { target = pos; break; } }
+      if (target < 0) return;
+      var lastT = st.anchor, gaps = [];
+      for (pos = target - 1; pos >= 0; pos--) { if (st.enteredAt[pos]) { lastT = st.enteredAt[pos]; break; } }
+      for (pos = 1; pos < 18; pos++) if (st.enteredAt[pos] && st.enteredAt[pos - 1]) gaps.push((st.enteredAt[pos] - st.enteredAt[pos - 1]) / 60000);
+      gaps = gaps.slice(-5);
+      var xMin;
+      if (typeof PRACTICE !== "undefined" && PRACTICE) xMin = 1;
+      else if (gaps.length >= 3) xMin = Math.min(30, Math.max(12, 1.5 * noticeMedian(gaps)));
+      else xMin = 20;
+      var waited = (now - lastT) / 60000;
+      var rec = st.spoken[target] || { n: 0, at: 0 };
+      if (waited >= xMin && rec.n < 2 && (now - rec.at) >= xMin * 60000) {
+        if (!best || waited - xMin > best.over) best = { over: waited - xMin, st: st, target: target, hole: g.order[target] + 1 };
+      }
+    });
+    Object.keys(all).forEach(function(fp){ if (!seen[fp] && now - (all[fp].seenAt || 0) > 24 * 3600 * 1000) delete all[fp]; });
+    if (best) {
+      var rec2 = best.st.spoken[best.target] || { n: 0, at: 0 };
+      rec2.n++; rec2.at = now;
+      best.st.spoken[best.target] = rec2;
+      speak("Hole " + best.hole + " hasn't been entered yet.");
+    }
+    noticeSaveAll(all);
+  } catch (e) {}
+}
+setInterval(function(){ noticeCheck(); }, NOTICE_POLL_MS);
+if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", function(){ if (!document.hidden) noticeCheck(); });
 
 /* ---------- boot ---------- */
 function boot(){
