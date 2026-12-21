@@ -70,6 +70,15 @@
   .chip { display: inline-block; padding: 11px 15px; border: 2px solid #d5dbd5; border-radius: 24px; margin: 4px 4px 4px 0; font-size: 16px; font-weight: 600; background: #fff; cursor: pointer; }
   .chip.on { border-color: #15803d; background: #f0fdf4; color: #14532d; }
   .chip .tag { font-size: 11px; color: #b45309; font-weight: 800; margin-left: 4px; }
+  /* ---- v5.0 setup picker: even two-column grid + sticky open-group bar ---- */
+  #rosterChips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #rosterChips .chip { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 0; padding: 12px; border-radius: 14px; font-size: 16px; text-align: left; min-height: 56px; }
+  #rosterChips .chip .pname { flex: 1; line-height: 1.25; }
+  #rosterChips .chip .gtag { flex: 0 0 auto; font-size: 12px; font-weight: 800; color: #fff; background: #15803d; border-radius: 999px; padding: 3px 8px; }
+  #openBar { position: sticky; top: 8px; z-index: 40; background: #14532d; color: #fff; border-radius: 12px; padding: 10px 13px; margin-bottom: 12px; font-size: 15px; line-height: 1.45; box-shadow: 0 2px 8px rgba(0,0,0,.20); }
+  #openBar .ob-t { font-weight: 800; letter-spacing: .3px; }
+  #openBar .ob-c { font-weight: 800; background: rgba(255,255,255,.22); border-radius: 999px; padding: 1px 10px; white-space: nowrap; }
+  #openBar .ob-n { opacity: .94; margin-top: 2px; }
   .cassign { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 0; border-bottom: 1px solid #e3e8e3; }
   .cassign .nm { font-size: 16px; font-weight: 700; }
   .cassign .cs { display: flex; gap: 6px; }
@@ -228,9 +237,10 @@
     <div id="groupCards"></div>
     <button class="btn btn-ghost" id="addGroupBtn" onclick="addSetupGroup()">+ ADD A GROUP</button>
   </div>
+  <div id="openBar"></div>
   <div class="card">
     <h2>Who's playing?</h2>
-    <p>Tap a name and it pops into the open group. Regulars are listed first. In the group, the chip by a name is his current average — tap the chip to type a different one.</p>
+    <p>Tap a name and it pops into the open group — the green bar above the names shows the group filling as you tap. A man who is in stays lit with his group number (G1, G2); tap him again to pop him back out. Regulars are listed first. In the group, the chip by a name is his current average — tap the chip to type a different one.</p>
     <div id="rosterChips"></div>
     <label class="lbl" for="addName">Someone else?</label>
     <input type="text" id="addName" placeholder="Name">
@@ -811,6 +821,20 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    hole. In practice the wait is 1 minute, so the notice can be
    tried without a real round. DIRECTIONS "Keeping scores live"
    updated in the same ship, per house rule.
+   v5.0 (Dec 21, 2026): SETUP PICKER CLEANUP (Dan's ask, from his
+   screenshot of the Who's playing? list). The roster was ragged
+   chips sized to each name, so nothing lined up; and the group
+   being filled sat above the list, so a tap's result landed off
+   screen. Now the names sit in an even two-column grid of
+   same-size buttons (Dan picked two per row); a man who is in
+   stays lit in the list with a green group badge (G1, G2), and
+   tapping him again pops him back out, exactly as before; and a
+   slim green bar pinned over the names shows the OPEN group
+   filling live — its names and a count (3 of 4) — so every
+   tap's result is on screen. Picking behavior is unchanged
+   (tap in / tap out, the quiet note and auto-hop at 4).
+   DIRECTIONS "Starting a round" updated in the same ship, per
+   house rule.
    ============================================================ */
 var READ_ENDPOINT = "https://points-reader.dvaughan46.workers.dev/";
 
@@ -828,7 +852,7 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v4.9";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v5.0";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
@@ -936,7 +960,7 @@ var DIR_SECTIONS = [
   { key: "start", q: "How do I start a round?", title: "Starting a round", html:
     "<p>On the home page, tap <b>NEW ROUND</b>.</p>" +
     "<p>Check the date, pick the course, and pick the two nines in the order you will play them. If you are going off the back nine first, set <b>Starting hole</b> to Hole 10.</p>" +
-    "<p>The groups come first: tap a group to open it, then tap names below — they pop in. Tap a name inside the group to pop it back out.</p>" +
+    "<p>The groups come first: tap a group to open it, then tap names below — they pop in. The green bar over the names shows the open group filling as you tap, and a man who is in stays lit in the list with his group number (G1, G2) — tap him there, or tap his name inside the group, to pop him back out.</p>" +
     "<p>Mark which group rides with this phone — that is the group this phone keeps live. <b>Flights</b>, if the group wants them, is the checkbox on this screen; it only splits the places, never the groups.</p>" +
     "<p>Tap <b>START THE ROUND</b>.</p>" },
   { key: "live", q: "How do I keep scores hole by hole?", title: "Keeping scores live", html:
@@ -1657,7 +1681,8 @@ function renderSetup(){
   document.getElementById("rosterChips").innerHTML = names.map(function(nm){
     var on = setup.order.indexOf(nm) >= 0;
     var tag = setup.guest[nm] ? '<span class="tag">GUEST</span>' : (setup.inbook[nm] && !S.players[nm] ? '<span class="tag">NEW</span>' : "");
-    return '<span class="chip' + (on ? " on" : "") + '" onclick="togglePlayer(' + q(nm) + ')">' + esc(nm) + tag + "</span>";
+    var gtag = on ? '<span class="gtag">G' + setup.cartOf[nm] + "</span>" : "";
+    return '<span class="chip' + (on ? " on" : "") + '" onclick="togglePlayer(' + q(nm) + ')"><span class="pname">' + esc(nm) + tag + "</span>" + gtag + "</span>";
   }).join("");
   var counts = cartCounts(), gh = "";
   for (var g = 1; g <= setup.groups; g++) {
@@ -1685,6 +1710,8 @@ function renderSetup(){
     gh += "</div>";
   }
   document.getElementById("groupCards").innerHTML = gh;
+  var obm = setup.order.filter(function(nm){ return setup.cartOf[nm] === setup.sel; });
+  document.getElementById("openBar").innerHTML = '<div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px;"><span class="ob-t">GROUP ' + setup.sel + ' — OPEN</span><span class="ob-c">' + (obm.length <= 4 ? obm.length + " of 4" : obm.length + " in") + '</span></div><div class="ob-n">' + (obm.length ? obm.map(function(nm){ return esc(nm); }).join(" · ") : "Nobody in yet — tap names below and they pop in here.") + "</div>";
   document.getElementById("addGroupBtn").style.display = setup.groups < 4 ? "" : "none";
   var lp = "";
   for (var gc = 1; gc <= setup.groups; gc++) {
