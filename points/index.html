@@ -183,21 +183,21 @@
     <span id="keeperBoxText"></span>
     <button class="btn btn-green" onclick="openKeeper()">GO TO THE KEPT GROUP →</button>
   </div>
+  <button class="btn btn-green" id="newRoundBtn" onclick="startSetup()">➕&nbsp; NEW ROUND<span class="small">Pick the course, who's playing, and the groups</span></button>
+  <button class="btn btn-amber" id="practiceBtn" onclick="enterPractice()">🧪&nbsp; PRACTICE — TRY THE APP<span class="small">A test copy of the book: run a whole round, learn every screen — nothing real is touched</span></button>
+  <button class="btn btn-dark" onclick="updateBook()">🔄&nbsp; UPDATE THE BOOK<span class="small" id="syncStatus">Meet the shared book in the cloud — tap after applying a round</span></button>
+  <button class="btn btn-dark" onclick="openBackup()">💾&nbsp; BACKUP / RESTORE<span class="small">Move the whole book as one packet — send it to Dan, or bring one back</span></button>
+  <button class="btn btn-dark" onclick="openKeeper()">🎯&nbsp; KEEP A GROUP<span class="small">Score one group on this phone — no book here, just the group, checked against paper, with a merge code at the finish</span></button>
+  <button class="btn btn-dark" id="dirBtn" onclick="openDirections()">❓&nbsp; DIRECTIONS<span class="small">How everything works, one job at a time</span></button>
+  <button class="btn btn-dark" id="voiceBtn" onclick="toggleVoice()">🔊&nbsp; VOICE: ON<span class="small">The app calls out each finished hole — and speaks up if a hole is forgotten. Tap to turn voice off</span></button>
+  <button class="btn btn-dark" onclick="openNames()">✏️&nbsp; EDIT NAMES<span class="small">Fix a name everywhere it appears, or take a player out of the book</span></button>
+  <button class="btn btn-dark" onclick="openPhones()">📱&nbsp; GROUP NUMBERS<span class="small">Mobile numbers for texting a finished round to the group — kept on this phone only, never in the book</span></button>
+  <button class="btn btn-amber" id="undoBtn" style="display:none;" onclick="undoLast()">↩&nbsp; UNDO LAST ROUND'S RATINGS<span class="small">Puts the book back exactly as it was before that round</span></button>
   <div class="card">
     <h2>The Book — Ratings</h2>
     <div id="bookTable"></div>
     <p class="cap" id="bookNote"></p>
   </div>
-  <button class="btn btn-green" id="newRoundBtn" onclick="startSetup()">➕&nbsp; NEW ROUND<span class="small">Pick the course, who's playing, and the groups</span></button>
-  <button class="btn btn-amber" id="practiceBtn" onclick="enterPractice()">🧪&nbsp; PRACTICE — TRY THE APP<span class="small">A test copy of the book: run a whole round, learn every screen — nothing real is touched</span></button>
-  <button class="btn btn-dark" onclick="openKeeper()">🎯&nbsp; KEEP A GROUP<span class="small">Score one group on this phone — no book here, just the group, checked against paper, with a merge code at the finish</span></button>
-  <button class="btn btn-dark" onclick="updateBook()">🔄&nbsp; UPDATE THE BOOK<span class="small" id="syncStatus">Meet the shared book in the cloud — tap after applying a round</span></button>
-  <button class="btn btn-dark" id="dirBtn" onclick="openDirections()">❓&nbsp; DIRECTIONS<span class="small">How everything works, one job at a time</span></button>
-  <button class="btn btn-dark" id="voiceBtn" onclick="toggleVoice()">🔊&nbsp; VOICE: ON<span class="small">The app calls out each finished hole — and speaks up if a hole is forgotten. Tap to turn voice off</span></button>
-  <button class="btn btn-dark" onclick="openBackup()">💾&nbsp; BACKUP / RESTORE<span class="small">Move the whole book as one packet — send it to Dan, or bring one back</span></button>
-  <button class="btn btn-dark" onclick="openNames()">✏️&nbsp; EDIT NAMES<span class="small">Fix a name everywhere it appears, or take a player out of the book</span></button>
-  <button class="btn btn-dark" onclick="openPhones()">📱&nbsp; GROUP NUMBERS<span class="small">Mobile numbers for texting a finished round to the group — kept on this phone only, never in the book</span></button>
-  <button class="btn btn-amber" id="undoBtn" style="display:none;" onclick="undoLast()">↩&nbsp; UNDO LAST ROUND'S RATINGS<span class="small">Puts the book back exactly as it was before that round</span></button>
   <div class="card">
     <h2>Round History</h2>
     <div id="historyList"></div>
@@ -835,6 +835,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    (tap in / tap out, the quiet note and auto-hop at 4).
    DIRECTIONS "Starting a round" updated in the same ship, per
    house rule.
+   v5.1 (Dec 21, 2026): HOME SCREEN REORDER (Dan's ask, same
+   day). Pure layout — no behavior changes. NEW ROUND and
+   PRACTICE move to the top of the home screen; UPDATE THE BOOK
+   and BACKUP / RESTORE sit directly under PRACTICE; the other
+   buttons keep their order (KEEP A GROUP, DIRECTIONS, VOICE,
+   EDIT NAMES, GROUP NUMBERS, UNDO); and The Book — Ratings
+   moves down to just above Round History — the top half of the
+   screen is for doing, the bottom half for looking things up.
+   The in-progress banners still sit above everything (they
+   only appear when a round or a kept group is active). No
+   DIRECTIONS change — no section describes home-screen order.
    ============================================================ */
 var READ_ENDPOINT = "https://points-reader.dvaughan46.workers.dev/";
 
@@ -852,7 +863,7 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v5.0";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v5.1";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
