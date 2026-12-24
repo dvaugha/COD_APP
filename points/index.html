@@ -240,7 +240,8 @@
   <div id="openBar"></div>
   <div class="card">
     <h2>Who's playing?</h2>
-    <p>Tap a name and it pops into the open group — the green bar above the names shows the group filling as you tap. A man who is in stays lit with his group number (G1, G2); tap him again to pop him back out. Regulars are listed first. In the group, the chip by a name is his current average — tap the chip to type a different one.</p>
+    <p style="font-weight:800;">First 8: most rounds in the last 4 — rest A–Z</p>
+    <p>Tap a name and it pops into the open group — the green bar above the names shows the group filling as you tap. A man who is in stays lit with his group number (G1, G2); tap him again to pop him back out. In the group, the chip by a name is his current average — tap the chip to type a different one.</p>
     <div id="rosterChips"></div>
     <label class="lbl" for="addName">Someone else?</label>
     <input type="text" id="addName" placeholder="Name">
@@ -835,6 +836,23 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    (tap in / tap out, the quiet note and auto-hop at 4).
    DIRECTIONS "Starting a round" updated in the same ship, per
    house rule.
+   v5.2 (Dec 24, 2026): PICKER SORT (Dan's design, discussed
+   and settled that morning, label wording his pick). The Who's
+   playing? list is no longer ranked by all-time rounds: the
+   FIRST 8 names are the men who played the most in the book's
+   LAST 4 ROUNDS (ties: played in the most recent round first,
+   then last name), and everyone after that is A-Z by last
+   name. A bold line under the heading says exactly that —
+   "First 8: most rounds in the last 4 — rest A–Z" — so
+   nobody thinks the alphabet broke. A man whose rounds are
+   all older than the last 4 drops into the A-Z tail where he
+   belongs today. Practice counts from the practice book's own
+   last 4 rounds (S is the practice book while PRACTICE is
+   on), same rule, same label. Picking behavior unchanged
+   (tap in / tap out, G1/G2 badges, sticky open bar, the
+   guest/in-book names still appended after the roster).
+   DIRECTIONS "Starting a round" updated in the same ship,
+   per house rule.
    v5.1 (Dec 21, 2026): HOME SCREEN REORDER (Dan's ask, same
    day). Pure layout — no behavior changes. NEW ROUND and
    PRACTICE move to the top of the home screen; UPDATE THE BOOK
@@ -863,7 +881,7 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v5.1";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v5.2";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
@@ -972,6 +990,7 @@ var DIR_SECTIONS = [
     "<p>On the home page, tap <b>NEW ROUND</b>.</p>" +
     "<p>Check the date, pick the course, and pick the two nines in the order you will play them. If you are going off the back nine first, set <b>Starting hole</b> to Hole 10.</p>" +
     "<p>The groups come first: tap a group to open it, then tap names below — they pop in. The green bar over the names shows the open group filling as you tap, and a man who is in stays lit in the list with his group number (G1, G2) — tap him there, or tap his name inside the group, to pop him back out.</p>" +
+    "<p>The names under <b>Who's playing?</b> are not A-Z all the way down. The <b>first 8</b> are the men who have played the most in the <b>last 4 rounds</b> in the book -- the regulars, up top where you want them. Everyone after that is <b>A-Z by last name</b>. The bold line under the heading says the same thing, so nobody thinks the alphabet broke.</p>" +
     "<p>Mark which group rides with this phone — that is the group this phone keeps live. <b>Flights</b>, if the group wants them, is the checkbox on this screen; it only splits the places, never the groups.</p>" +
     "<p>Tap <b>START THE ROUND</b>.</p>" },
   { key: "live", q: "How do I keep scores hole by hole?", title: "Keeping scores live", html:
@@ -1684,10 +1703,44 @@ function setLiveCart(c){
   setup.liveCart = (setup.liveCart === c) ? 0 : c;
   renderSetup();
 }
-function renderSetup(){
-  var names = Object.keys(S.players).sort(function(a, b){
-    return (S.players[b].rounds - S.players[a].rounds) || (a < b ? -1 : 1);
+/* v5.2: picker order -- first 8 by rounds played in the book's last 4
+   rounds (ties: most recent round first, then last name); everyone
+   after that A-Z by last name. Practice counts from the practice
+   book's own rounds, because S IS the practice book while PRACTICE
+   is on. Guest / just-added names keep their old spot: appended
+   after the roster by renderSetup, as before. */
+function pickerLastName(nm){
+  var base = String(nm).replace(/\s*\([^)]*\)\s*$/, "");
+  var parts = base.trim().split(/\s+/);
+  return (parts[parts.length - 1] || base).toLowerCase();
+}
+function pickerByLastName(a, b){
+  var la = pickerLastName(a), lb = pickerLastName(b);
+  return la < lb ? -1 : la > lb ? 1 : (a < b ? -1 : a > b ? 1 : 0);
+}
+function pickerOrder(){
+  var rounds = (S.rounds || []).slice().sort(function(a, b){ return a.date < b.date ? 1 : (a.date > b.date ? -1 : 0); }).slice(0, 4);
+  var played = {}, lastSeen = {};
+  rounds.forEach(function(r, i){
+    var seen = {};
+    allPlayers(r).forEach(function(pl){
+      if (seen[pl.name]) return;
+      seen[pl.name] = 1;
+      played[pl.name] = (played[pl.name] || 0) + 1;
+      if (lastSeen[pl.name] === undefined) lastSeen[pl.name] = i;
+    });
   });
+  var recent = Object.keys(S.players).filter(function(nm){ return played[nm] > 0; });
+  recent.sort(function(a, b){
+    return (played[b] - played[a]) || (lastSeen[a] - lastSeen[b]) || pickerByLastName(a, b);
+  });
+  var top = recent.slice(0, 8), inTop = {};
+  top.forEach(function(nm){ inTop[nm] = 1; });
+  var rest = Object.keys(S.players).filter(function(nm){ return !inTop[nm]; }).sort(pickerByLastName);
+  return top.concat(rest);
+}
+function renderSetup(){
+  var names = pickerOrder();
   Object.keys(setup.guest).concat(Object.keys(setup.inbook)).forEach(function(nm){ if (names.indexOf(nm) < 0) names.push(nm); });
   document.getElementById("rosterChips").innerHTML = names.map(function(nm){
     var on = setup.order.indexOf(nm) >= 0;
