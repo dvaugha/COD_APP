@@ -1,0 +1,251 @@
+/* Points Card — shared book storage (v2.0, Dec 28, 2026)
+   v1.0 (Nov 23, 2026) plus the PLAYER VIEWER endpoints Dan approved
+   Dec 28, 2026 (designed Dec 20, 2026). The /book/* protocol is
+   unchanged — the app keeps working exactly as before.
+
+   Storage layout (KV binding: BOOK):
+     "book"        -> { rev, book, at }          the current shared book
+     "snap:<rev>"  -> { rev, book, at }          the book as of that rev
+                      (written on every accepted update; 90-day TTL)
+     "view:phones" -> { "<6-digit code>": { label, status, approvedBy,
+                        createdAt, approvedAt } }
+     "view:admins" -> { dan:  { hash, active },
+                        rick: { hash, active } }   (hashes only — the
+                        admin codes themselves are never stored)
+
+   Book protocol (all POST, JSON bodies, header "x-book-key" required):
+     /book/get      { }                          -> { rev, book|null }
+     /book/put      { baseRev, book }            -> { ok:true, rev }
+                                                    or { error:"stale", rev }
+     /book/rollback { toRev }                    -> { ok:true, rev }
+
+   Viewer protocol (all POST, JSON bodies; NO book key — each call is
+   gated by its own code):
+     /view/register      { code, label }   a phone asks for access;
+                                           creates a pending record
+     /view/status        { code }          -> { status }
+     /view/book          { code }          approved phones only:
+                                           { rev, at, round, players }
+                                           (latest round only, preBook
+                                           stripped; finished rounds are
+                                           all the cloud book ever holds)
+     /view/admin-setup   { who, code }     first-time only: Dan's slot
+                                           starts active, Rick's starts
+                                           inactive until Dan activates
+     /view/admin-activate{ adminCode, who }  Dan only
+     /view/admin-revoke  { adminCode, who }  Dan only
+     /view/approve       { adminCode, code } either active admin;
+                                           records who approved
+     /view/remove        { adminCode, code } Dan only
+     /view/list          { adminCode }       Dan only
+   The put is compare-and-swap on rev: it only lands if baseRev is still
+   the current rev, so two phones can never silently overwrite each other.
+   All merging decisions live in the app; this worker is deliberately dumb
+   storage so it never needs to understand golf. */
+
+const BOOK_KEY = "pb-4f8c-seagullible-book-2026";
+
+function json(obj, status) {
+  return new Response(JSON.stringify(obj), {
+    status: status || 200,
+    headers: {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Headers": "Content-Type, x-book-key",
+      "Access-Control-Allow-Methods": "POST, GET, OPTIONS"
+    }
+  });
+}
+
+async function sha256hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf)).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+}
+
+async function loadPhones(env) {
+  const raw = await env.BOOK.get("view:phones");
+  return raw ? JSON.parse(raw) : {};
+}
+async function savePhones(env, phones) {
+  await env.BOOK.put("view:phones", JSON.stringify(phones));
+}
+async function loadAdmins(env) {
+  const raw = await env.BOOK.get("view:admins");
+  return raw ? JSON.parse(raw) : {};
+}
+async function saveAdmins(env, admins) {
+  await env.BOOK.put("view:admins", JSON.stringify(admins));
+}
+
+/* Who is acting? Returns "dan" | "rick" | null. The presented code is
+   hashed and matched against the stored hashes; the slot must be active. */
+async function actingAdmin(env, admins, code) {
+  if (!code || typeof code !== "string") return null;
+  const h = await sha256hex(code);
+  const names = ["dan", "rick"];
+  for (let i = 0; i < names.length; i++) {
+    const a = admins[names[i]];
+    if (a && a.hash === h && a.active) return names[i];
+  }
+  return null;
+}
+
+async function viewEndpoint(request, env, path) {
+  let body = {};
+  try { body = await request.json(); } catch (e) { return json({ error: "bad json" }, 400); }
+
+  if (path === "/view/register") {
+    const code = String(body.code || "");
+    const label = String(body.label || "").slice(0, 40).trim();
+    if (!/^\d{6}$/.test(code)) return json({ error: "code must be 6 digits" }, 400);
+    if (!label) return json({ error: "a name for this phone is required" }, 400);
+    const phones = await loadPhones(env);
+    if (phones[code]) return json({ status: phones[code].status });
+    phones[code] = { label: label, status: "pending", approvedBy: null, createdAt: new Date().toISOString(), approvedAt: null };
+    await savePhones(env, phones);
+    return json({ status: "pending" });
+  }
+
+  if (path === "/view/status") {
+    const phones = await loadPhones(env);
+    const rec = phones[String(body.code || "")];
+    return json({ status: rec ? rec.status : "unknown" });
+  }
+
+  if (path === "/view/book") {
+    const phones = await loadPhones(env);
+    const rec = phones[String(body.code || "")];
+    if (!rec) return json({ error: "unknown phone" }, 403);
+    if (rec.status !== "approved") return json({ error: "not approved yet", status: rec.status }, 403);
+    const raw = await env.BOOK.get("book");
+    const cur = raw ? JSON.parse(raw) : { rev: 0, book: null, at: null };
+    if (!cur.book) return json({ rev: 0, at: null, round: null, players: {} });
+    let round = null;
+    if (cur.book.rounds && cur.book.rounds.length) {
+      round = JSON.parse(JSON.stringify(cur.book.rounds[0]));
+      delete round.preBook;   // the viewer never needs the undo snapshot
+    }
+    return json({ rev: cur.rev, at: cur.at, round: round, players: cur.book.players || {} });
+  }
+
+  if (path === "/view/admin-setup") {
+    const who = String(body.who || "");
+    const code = String(body.code || "");
+    if (who !== "dan" && who !== "rick") return json({ error: "who must be dan or rick" }, 400);
+    if (code.length < 4) return json({ error: "admin code must be at least 4 characters" }, 400);
+    const admins = await loadAdmins(env);
+    if (admins[who]) return json({ error: "that admin code is already set" }, 409);
+    admins[who] = { hash: await sha256hex(code), active: who === "dan" };
+    await saveAdmins(env, admins);
+    return json({ ok: true, who: who, active: admins[who].active });
+  }
+
+  /* Everything below needs a valid, active admin code. */
+  const admins = await loadAdmins(env);
+  const me = await actingAdmin(env, admins, body.adminCode);
+  if (!me) return json({ error: "admin code not recognized (or not active)" }, 403);
+
+  if (path === "/view/admin-activate" || path === "/view/admin-revoke") {
+    if (me !== "dan") return json({ error: "only Dan can do that" }, 403);
+    const who = String(body.who || "");
+    if (who !== "rick" && who !== "dan") return json({ error: "who must be dan or rick" }, 400);
+    if (!admins[who]) return json({ error: "that admin code is not set yet" }, 404);
+    admins[who].active = path === "/view/admin-activate";
+    await saveAdmins(env, admins);
+    return json({ ok: true, who: who, active: admins[who].active });
+  }
+
+  if (path === "/view/approve") {
+    const code = String(body.code || "");
+    const phones = await loadPhones(env);
+    if (!phones[code]) return json({ error: "no phone with that code" }, 404);
+    phones[code].status = "approved";
+    phones[code].approvedBy = me;
+    phones[code].approvedAt = new Date().toISOString();
+    await savePhones(env, phones);
+    return json({ ok: true, code: code, label: phones[code].label, approvedBy: me });
+  }
+
+  if (path === "/view/remove") {
+    if (me !== "dan") return json({ error: "only Dan can do that" }, 403);
+    const code = String(body.code || "");
+    const phones = await loadPhones(env);
+    if (!phones[code]) return json({ error: "no phone with that code" }, 404);
+    const label = phones[code].label;
+    delete phones[code];
+    await savePhones(env, phones);
+    return json({ ok: true, code: code, label: label });
+  }
+
+  if (path === "/view/list") {
+    if (me !== "dan") return json({ error: "only Dan can do that" }, 403);
+    const phones = await loadPhones(env);
+    const list = Object.keys(phones).map(function (code) {
+      const p = phones[code];
+      return { code: code, label: p.label, status: p.status, approvedBy: p.approvedBy, createdAt: p.createdAt, approvedAt: p.approvedAt };
+    });
+    const adm = {};
+    ["dan", "rick"].forEach(function (w) { adm[w] = admins[w] ? { set: true, active: !!admins[w].active } : { set: false, active: false }; });
+    return json({ phones: list, admins: adm });
+  }
+
+  return json({ error: "not found" }, 404);
+}
+
+export default {
+  async fetch(request, env) {
+    if (request.method === "OPTIONS") return json({});
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/") {
+      return new Response("points-book ok", { headers: { "Content-Type": "text/plain", "Access-Control-Allow-Origin": "*" } });
+    }
+    if (request.method !== "POST") return json({ error: "not found" }, 404);
+
+    if (url.pathname.indexOf("/view/") === 0) {
+      if (!env.BOOK) return json({ error: "KV binding BOOK is not set on this worker" }, 500);
+      return viewEndpoint(request, env, url.pathname);
+    }
+
+    if (request.headers.get("x-book-key") !== BOOK_KEY) return json({ error: "bad key" }, 403);
+    if (!env.BOOK) return json({ error: "KV binding BOOK is not set on this worker" }, 500);
+
+    let body = {};
+    try { body = await request.json(); } catch (e) { return json({ error: "bad json" }, 400); }
+
+    const raw = await env.BOOK.get("book");
+    const cur = raw ? JSON.parse(raw) : { rev: 0, book: null, at: null };
+
+    if (url.pathname === "/book/get") {
+      return json({ rev: cur.rev, book: cur.book });
+    }
+
+    if (url.pathname === "/book/put") {
+      const book = body.book;
+      if (!book || typeof book !== "object" || !book.players || !Array.isArray(book.rounds)) {
+        return json({ error: "that doesn't look like a book" }, 400);
+      }
+      if (JSON.stringify(book).length > 2000000) return json({ error: "book too large" }, 413);
+      if (body.baseRev !== cur.rev) return json({ error: "stale", rev: cur.rev });
+      if (cur.book) {
+        await env.BOOK.put("snap:" + cur.rev, JSON.stringify(cur), { expirationTtl: 7776000 });
+      }
+      const next = { rev: cur.rev + 1, book: book, at: new Date().toISOString() };
+      await env.BOOK.put("book", JSON.stringify(next));
+      return json({ ok: true, rev: next.rev });
+    }
+
+    if (url.pathname === "/book/rollback") {
+      const snapRaw = await env.BOOK.get("snap:" + body.toRev);
+      if (!snapRaw) return json({ error: "no snapshot for rev " + body.toRev }, 404);
+      const snap = JSON.parse(snapRaw);
+      if (cur.book) {
+        await env.BOOK.put("snap:" + cur.rev, JSON.stringify(cur), { expirationTtl: 7776000 });
+      }
+      const next = { rev: cur.rev + 1, book: snap.book, at: new Date().toISOString() };
+      await env.BOOK.put("book", JSON.stringify(next));
+      return json({ ok: true, rev: next.rev });
+    }
+
+    return json({ error: "not found" }, 404);
+  }
+};
