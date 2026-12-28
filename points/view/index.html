@@ -45,6 +45,8 @@
   .place { font-weight: 800; white-space: nowrap; }
   .pos { color: #15803d; font-weight: 800; }
   .neg { color: #b91c1c; font-weight: 700; }
+  details.hist { border-bottom: 1px solid #e3e8e3; padding: 2px 0 10px; }
+  details.hist summary { font-weight: 800; font-size: 16px; padding: 10px 0 4px; cursor: pointer; color: #14532d; }
   .foot { text-align: center; color: #77837a; font-size: 12.5px; margin-top: 16px; line-height: 1.6; }
   .foot a { color: #14532d; font-weight: 700; }
 </style>
@@ -86,6 +88,16 @@
     <h2 id="bookTitle">The book</h2>
     <div id="bookBody"></div>
   </div>
+  <div class="card">
+    <h2>Points listing</h2>
+    <p class="note">The book today — every player: rating, rounds played, total points.</p>
+    <div id="listBody"></div>
+  </div>
+  <div class="card">
+    <h2>History</h2>
+    <p class="note">Every earlier finished round, newest first. Tap a round to open its sheet.</p>
+    <div id="histBody"></div>
+  </div>
   <button class="btn alt" id="refreshBtn">Refresh</button>
 </div>
 
@@ -110,7 +122,7 @@
 </div>
 
 <p class="foot"><span id="footId"></span><br>
-<a href="#" id="adminLink">Approve a phone / admin</a> · Points Viewer v1.0</p>
+<a href="#" id="adminLink">Approve a phone / admin</a> · Points Viewer v1.1</p>
 
 <script>
 "use strict";
@@ -575,6 +587,8 @@ function loadBook(){
       $("roundBody").innerHTML = "";
       $("bookTitle").textContent = "The book";
       $("bookBody").innerHTML = bookTableHTML(j.players || {});
+      $("listBody").innerHTML = bookTableHTML(j.players || {});
+      $("histBody").innerHTML = '<p class="note">No earlier rounds yet.</p>';
       show("v-round"); footId(); return;
     }
     var r = j.round;
@@ -584,6 +598,16 @@ function loadBook(){
     var book = r.postBook || j.players;
     $("bookTitle").textContent = r.applied ? "The book after this round" : "Ratings — this round didn't change the book";
     $("bookBody").innerHTML = bookTableHTML(book);
+    $("listBody").innerHTML = bookTableHTML(j.players || {});
+    var rounds = (j.rounds && j.rounds.length) ? j.rounds : [r];
+    var hh = "";
+    rounds.slice(1).forEach(function(hr){
+      hh += '<details class="hist"><summary>' + esc(hr.courseName) + " — " + esc(prettyDate(hr.date)) + "</summary>"
+          + sheetHTML(hr)
+          + (hr.postBook ? '<p class="note" style="margin-top:10px;"><b>Book after this round</b></p>' + bookTableHTML(hr.postBook) : "")
+          + "</details>";
+    });
+    $("histBody").innerHTML = hh || '<p class="note">No earlier rounds yet.</p>';
     show("v-round"); footId();
   }).catch(function(){ show("v-wait"); $("waitErr").textContent = "Couldn't reach the book — check your connection and tap Check again."; fillWait(); });
 }

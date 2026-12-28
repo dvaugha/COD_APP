@@ -25,10 +25,11 @@
                                            creates a pending record
      /view/status        { code }          -> { status }
      /view/book          { code }          approved phones only:
-                                           { rev, at, round, players }
-                                           (latest round only, preBook
-                                           stripped; finished rounds are
-                                           all the cloud book ever holds)
+                                           { rev, at, round, rounds, players }
+                                           (round = latest; rounds = ALL
+                                           finished rounds, preBook stripped;
+                                           finished rounds are all the
+                                           cloud book ever holds)
      /view/admin-setup   { who, code }     first-time only: Dan's slot
                                            starts active, Rick's starts
                                            inactive until Dan activates
@@ -119,13 +120,13 @@ async function viewEndpoint(request, env, path) {
     if (rec.status !== "approved") return json({ error: "not approved yet", status: rec.status }, 403);
     const raw = await env.BOOK.get("book");
     const cur = raw ? JSON.parse(raw) : { rev: 0, book: null, at: null };
-    if (!cur.book) return json({ rev: 0, at: null, round: null, players: {} });
-    let round = null;
+    if (!cur.book) return json({ rev: 0, at: null, round: null, rounds: [], players: {} });
+    let rounds = [];
     if (cur.book.rounds && cur.book.rounds.length) {
-      round = JSON.parse(JSON.stringify(cur.book.rounds[0]));
-      delete round.preBook;   // the viewer never needs the undo snapshot
+      rounds = JSON.parse(JSON.stringify(cur.book.rounds));
+      rounds.forEach((r) => { delete r.preBook; });   // the viewer never needs the undo snapshots
     }
-    return json({ rev: cur.rev, at: cur.at, round: round, players: cur.book.players || {} });
+    return json({ rev: cur.rev, at: cur.at, round: rounds.length ? rounds[0] : null, rounds: rounds, players: cur.book.players || {} });
   }
 
   if (path === "/view/admin-setup") {
