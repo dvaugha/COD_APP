@@ -1,7 +1,10 @@
-/* Points Card — shared book storage (v2.0, Dec 28, 2026)
+/* Points Card — shared book storage (v2.2, Dec 28, 2026)
    v1.0 (Nov 23, 2026) plus the PLAYER VIEWER endpoints Dan approved
-   Dec 28, 2026 (designed Dec 20, 2026). The /book/* protocol is
-   unchanged — the app keeps working exactly as before.
+   Dec 28, 2026 (designed Dec 20, 2026). v2.1: /view/book returns all
+   rounds (history). v2.2: /view/mint — an admin makes a setup link
+   (pre-approved code in a #c= link) so a player never has to show a
+   code or wait for approval. The /book/* protocol is unchanged —
+   the app keeps working exactly as before.
 
    Storage layout (KV binding: BOOK):
      "book"        -> { rev, book, at }          the current shared book
@@ -23,7 +26,7 @@
    gated by its own code):
      /view/register      { code, label }   a phone asks for access;
                                            creates a pending record
-     /view/status        { code }          -> { status }
+     /view/status        { code }          -> { status, label }
      /view/book          { code }          approved phones only:
                                            { rev, at, round, rounds, players }
                                            (round = latest; rounds = ALL
@@ -37,6 +40,9 @@
      /view/admin-revoke  { adminCode, who }  Dan only
      /view/approve       { adminCode, code } either active admin;
                                            records who approved
+     /view/mint          { adminCode, label } either active admin;
+                                           creates a pre-approved phone
+                                           + setup link (#c=<code>)
      /view/remove        { adminCode, code } Dan only
      /view/list          { adminCode }       Dan only
    The put is compare-and-swap on rev: it only lands if baseRev is still
@@ -110,7 +116,7 @@ async function viewEndpoint(request, env, path) {
   if (path === "/view/status") {
     const phones = await loadPhones(env);
     const rec = phones[String(body.code || "")];
-    return json({ status: rec ? rec.status : "unknown" });
+    return json({ status: rec ? rec.status : "unknown", label: rec ? rec.label : null });
   }
 
   if (path === "/view/book") {
@@ -167,6 +173,21 @@ async function viewEndpoint(request, env, path) {
     return json({ ok: true, code: code, label: phones[code].label, approvedBy: me });
   }
 
+  if (path === "/view/mint") {
+    const label = String(body.label || "").trim().slice(0, 40);
+    if (!label) return json({ error: "a name for this phone is required" }, 400);
+    const phones = await loadPhones(env);
+    let code = "";
+    do {
+      const arr = new Uint32Array(1);
+      crypto.getRandomValues(arr);
+      code = String(100000 + (arr[0] % 900000));
+    } while (phones[code]);
+    phones[code] = { label: label, status: "approved", approvedBy: me, createdAt: new Date().toISOString(), approvedAt: new Date().toISOString(), via: "link" };
+    await savePhones(env, phones);
+    return json({ ok: true, code: code, label: label, url: "https://dvaugha.github.io/COD_APP/points/view/#c=" + code });
+  }
+
   if (path === "/view/remove") {
     if (me !== "dan") return json({ error: "only Dan can do that" }, 403);
     const code = String(body.code || "");
@@ -183,7 +204,7 @@ async function viewEndpoint(request, env, path) {
     const phones = await loadPhones(env);
     const list = Object.keys(phones).map(function (code) {
       const p = phones[code];
-      return { code: code, label: p.label, status: p.status, approvedBy: p.approvedBy, createdAt: p.createdAt, approvedAt: p.approvedAt };
+      return { code: code, label: p.label, status: p.status, approvedBy: p.approvedBy, createdAt: p.createdAt, approvedAt: p.approvedAt, via: p.via || "code" };
     });
     const adm = {};
     ["dan", "rick"].forEach(function (w) { adm[w] = admins[w] ? { set: true, active: !!admins[w].active } : { set: false, active: false }; });

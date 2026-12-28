@@ -65,6 +65,11 @@
   <label for="nameIn">Your name</label>
   <input type="text" id="nameIn" autocomplete="off" placeholder="e.g. Dylan">
   <button class="btn" id="setupBtn">Get this phone's code</button>
+  <div style="border-top:1px solid #e3e8e3; margin-top:18px; padding-top:12px;">
+    <label for="haveIn">Have a code from Dan or Rick?</label>
+    <input type="text" id="haveIn" inputmode="numeric" autocomplete="off" placeholder="6-digit code">
+    <button class="btn alt" id="haveBtn">Use this code</button>
+  </div>
   <div class="err" id="setupErr"></div>
 </div>
 
@@ -109,6 +114,12 @@
   <input type="text" id="phoneIn" inputmode="numeric" autocomplete="off" placeholder="6-digit code">
   <button class="btn" id="approveBtn">Approve this phone</button>
   <div id="adminMsg"></div>
+  <h2 style="margin-top:22px;">Make a setup link</h2>
+  <p class="note">Type the player's name, tap the button, and text him the link. He taps it, adds it to his Home Screen, and opens the icon — the rounds just appear. No code to show you, no waiting.</p>
+  <label for="mintIn">Player's name</label>
+  <input type="text" id="mintIn" autocomplete="off" placeholder="e.g. Dylan">
+  <button class="btn" id="mintBtn">Make the link</button>
+  <div id="mintOut" style="margin-top:8px;"></div>
   <h2 style="margin-top:22px;">Phones &amp; admins (Dan only)</h2>
   <button class="btn alt small" id="listBtn">Show the list</button>
   <div id="listOut" style="margin-top:8px;"></div>
@@ -122,7 +133,7 @@
 </div>
 
 <p class="foot"><span id="footId"></span><br>
-<a href="#" id="adminLink">Approve a phone / admin</a> · Points Viewer v1.1</p>
+<a href="#" id="adminLink">Approve a phone / admin</a> · Points Viewer v1.2</p>
 
 <script>
 "use strict";
@@ -619,6 +630,7 @@ function fillWait(){
 function checkStatus(){
   if (!myCode) { show("v-setup"); return; }
   post("/view/status", { code: myCode }).then(function(res){
+    if (res.j && res.j.label) { myLabel = res.j.label; lsSet("pcview.label", myLabel); }
     var st = res.j && res.j.status;
     if (st === "approved") loadBook();
     else if (st === "pending") { fillWait(); show("v-wait"); }
@@ -638,6 +650,13 @@ $("setupBtn").addEventListener("click", function(){
     lsSet("pcview.code", code); lsSet("pcview.label", label);
     if (res.j.status === "approved") loadBook(); else { fillWait(); show("v-wait"); }
   }).catch(function(){ $("setupErr").textContent = "Couldn't reach the book — check your connection and try again."; });
+});
+$("haveBtn").addEventListener("click", function(){
+  var pc = $("haveIn").value.replace(/\D/g, "");
+  if (!/^\d{6}$/.test(pc)) { $("setupErr").textContent = "That code is 6 digits."; return; }
+  myCode = pc; lsSet("pcview.code", pc);
+  $("setupErr").textContent = "";
+  checkStatus();
 });
 $("checkBtn").addEventListener("click", function(){ $("waitErr").textContent = ""; checkStatus(); });
 $("refreshBtn").addEventListener("click", loadBook);
@@ -668,7 +687,7 @@ $("listBtn").addEventListener("click", function(){
     if (!res.ok) { adminMsg('<div class="err">' + esc((res.j && res.j.error) || "List failed.") + "</div>"); return; }
     var h = '<table class="stand"><tr><th>Phone</th><th>Code</th><th>Status</th></tr>';
     res.j.phones.forEach(function(p){
-      h += "<tr><td><b>" + esc(p.label) + "</b></td><td>" + esc(p.code) + "</td><td>" + esc(p.status) + (p.approvedBy ? " (by " + esc(p.approvedBy) + ")" : "") + "</td></tr>";
+      h += "<tr><td><b>" + esc(p.label) + "</b></td><td>" + esc(p.code) + "</td><td>" + esc(p.status) + (p.approvedBy ? " (by " + esc(p.approvedBy) + ")" : "") + (p.via === "link" ? " · setup link" : "") + "</td></tr>";
     });
     h += "</table>";
     h += '<p class="note">Admin codes — Dan: ' + (res.j.admins.dan.set ? (res.j.admins.dan.active ? "set, active" : "set, OFF") : "not set")
@@ -696,6 +715,27 @@ function adminSetup(who){
 }
 $("setupDanBtn").addEventListener("click", function(){ adminSetup("dan"); });
 $("setupRickBtn").addEventListener("click", function(){ adminSetup("rick"); });
+$("mintBtn").addEventListener("click", function(){
+  var ac = adminCode(), label = $("mintIn").value.trim();
+  if (!ac) { adminMsg('<div class="err">Type your admin code first.</div>'); return; }
+  if (!label) { adminMsg('<div class="err">Type the player\'s name first.</div>'); return; }
+  post("/view/mint", { adminCode: ac, label: label }).then(function(res){
+    if (res.ok) $("mintOut").innerHTML = '<p class="note">Text this link to ' + esc(res.j.label) + ':</p><p style="word-break:break-all; font-weight:700;">' + esc(res.j.url) + '</p><p class="note">If the link ever gets lost, he can type the code instead: <b>' + esc(res.j.code) + "</b></p>";
+    else adminMsg('<div class="err">' + esc((res.j && res.j.error) || "That didn't work.") + "</div>");
+  }).catch(function(){ adminMsg('<div class="err">Couldn\'t reach the book — try again.</div>'); });
+});
+
+/* setup link: #c=NNNNNN in the address carries a pre-approved code.
+   The hash is deliberately left in place: if the player adds the page
+   to the Home Screen, the icon keeps the address — code included — so
+   the icon opens already set up even where icon storage is separate. */
+(function(){
+  var m = /#c=(\d{6})\b/.exec(window.location.hash || "");
+  if (m) {
+    myCode = m[1];
+    lsSet("pcview.code", myCode);
+  }
+})();
 
 footId();
 checkStatus();
