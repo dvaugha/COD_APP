@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Points View">
+<title>Points — Round View</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: #f3f4f1; color: #1c2420; max-width: 580px; margin: 0 auto; padding: 0 12px 40px; }
+  header { background: #14532d; color: #fff; margin: 0 -12px 14px; padding: 16px 14px 13px; }
+  header .ttl { font-size: 24px; font-weight: 800; letter-spacing: .5px; }
+  header .sub { font-size: 13.5px; opacity: .92; margin-top: 2px; }
+  .card { background: #fff; border: 1px solid #dde3dd; border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .card h2 { font-size: 19px; margin: 0 0 6px; }
+  .btn { display: block; width: 100%; padding: 14px; font-size: 16.5px; font-weight: 800; border: none; border-radius: 11px; background: #14532d; color: #fff; cursor: pointer; margin-top: 10px; }
+  .btn.alt { background: #eef2ee; color: #14532d; border: 2px solid #14532d; }
+  .btn.small { padding: 10px; font-size: 14.5px; }
+  input[type=text], input[type=password] { width: 100%; padding: 12px; font-size: 17px; border: 2px solid #c9d2c9; border-radius: 10px; margin-top: 6px; }
+  label { font-size: 13.5px; font-weight: 700; color: #44504a; }
+  .bigcode { font-size: 44px; font-weight: 800; letter-spacing: 6px; text-align: center; color: #14532d; margin: 10px 0 2px; }
+  .note { font-size: 14px; color: #5b665e; line-height: 1.5; }
+  .err { color: #b91c1c; font-weight: 700; font-size: 14.5px; margin-top: 8px; }
+  .ok { color: #15803d; font-weight: 700; font-size: 14.5px; margin-top: 8px; }
+  table.grid { width: 100%; border-collapse: collapse; font-size: 15px; margin: 8px 0 4px; }
+  table.grid th, table.grid td { border: 1px solid #d5dbd5; text-align: center; padding: 6px 1px; }
+  table.grid th { background: #eef2ee; font-size: 12px; color: #44504a; }
+  table.grid td.nm { text-align: left; font-weight: 700; padding-left: 7px; font-size: 14px; white-space: nowrap; }
+  table.grid td.par { color: #7a857d; font-size: 13px; }
+  table.grid td.tt { background: #f4f7f4; font-weight: 800; }
+  td.cell { position: relative; min-width: 26px; }
+  td.cell .pts { display: block; font-size: 10px; color: #b45309; letter-spacing: 1px; line-height: 1; min-height: 10px; }
+  td.cell.np { background: #fff7ed; box-shadow: inset 0 0 0 2px #ea580c; color: #9a3412; font-weight: 800; font-size: 12px; }
+  table.grid td.cell.und { color: #15803d; font-weight: 800; }
+  table.grid td.cell.bog { color: #b45309; font-weight: 800; }
+  table.grid td.cell.dbl { color: #b91c1c; font-weight: 800; }
+  .stand { width: 100%; border-collapse: collapse; font-size: 15.5px; }
+  .stand td, .stand th { padding: 8px 6px; border-bottom: 1px solid #e3e8e3; text-align: left; }
+  .stand th { font-size: 12.5px; color: #44504a; }
+  .stand .r { text-align: right; font-weight: 700; }
+  .stand tr.p1 td { background: #fef9c3; }
+  .stand tr.p2 td { background: #f1f5f9; }
+  .stand tr.p3 td { background: #ffedd5; }
+  .place { font-weight: 800; white-space: nowrap; }
+  .pos { color: #15803d; font-weight: 800; }
+  .neg { color: #b91c1c; font-weight: 700; }
+  .foot { text-align: center; color: #77837a; font-size: 12.5px; margin-top: 16px; line-height: 1.6; }
+  .foot a { color: #14532d; font-weight: 700; }
+</style>
+</head>
+<body>
+<header>
+  <div class="ttl">⛳ POINTS — ROUND VIEW</div>
+  <div class="sub" id="hdrSub">The latest finished round from the book</div>
+</header>
+
+<div id="v-loading" class="card"><p class="note">Loading…</p></div>
+
+<div id="v-setup" class="card" style="display:none;">
+  <h2>Set up this phone</h2>
+  <p class="note"><b>First:</b> if you haven't yet, add this page to your Home Screen (Share&nbsp;→ Add to Home Screen) and open it from that icon. The setup sticks to the icon you open it from.</p>
+  <label for="nameIn">Your name</label>
+  <input type="text" id="nameIn" autocomplete="off" placeholder="e.g. Dylan">
+  <button class="btn" id="setupBtn">Get this phone's code</button>
+  <div class="err" id="setupErr"></div>
+</div>
+
+<div id="v-wait" class="card" style="display:none;">
+  <h2>Waiting for approval</h2>
+  <p class="note">This phone's code is:</p>
+  <div class="bigcode" id="waitCode"></div>
+  <p class="note" style="text-align:center;" id="waitLabel"></p>
+  <p class="note">Show this code to Dan (or Rick). Once one of them approves it, your rounds will show here.</p>
+  <button class="btn" id="checkBtn">Check again</button>
+  <div class="err" id="waitErr"></div>
+</div>
+
+<div id="v-round" style="display:none;">
+  <div class="card">
+    <h2 id="roundTitle"></h2>
+    <p class="note" id="roundSub"></p>
+    <div id="roundBody"></div>
+  </div>
+  <div class="card">
+    <h2 id="bookTitle">The book</h2>
+    <div id="bookBody"></div>
+  </div>
+  <button class="btn alt" id="refreshBtn">Refresh</button>
+</div>
+
+<div id="v-admin" class="card" style="display:none;">
+  <h2>Approve a phone</h2>
+  <label for="adminIn">Your admin code</label>
+  <input type="password" id="adminIn" autocomplete="off" placeholder="Admin code">
+  <label for="phoneIn" style="margin-top:10px; display:block;">Phone code to approve</label>
+  <input type="text" id="phoneIn" inputmode="numeric" autocomplete="off" placeholder="6-digit code">
+  <button class="btn" id="approveBtn">Approve this phone</button>
+  <div id="adminMsg"></div>
+  <h2 style="margin-top:22px;">Phones &amp; admins (Dan only)</h2>
+  <button class="btn alt small" id="listBtn">Show the list</button>
+  <div id="listOut" style="margin-top:8px;"></div>
+  <button class="btn alt small" id="rickOnBtn">Activate Rick's admin code</button>
+  <button class="btn alt small" id="rickOffBtn">Revoke Rick's admin code</button>
+  <h2 style="margin-top:22px;">First time — set an admin code</h2>
+  <p class="note">Only needed once, ever. Type the code you want in the admin code box above, then tap who you are. Rick's code starts turned off until Dan activates it.</p>
+  <button class="btn alt small" id="setupDanBtn">I'm Dan — set my admin code</button>
+  <button class="btn alt small" id="setupRickBtn">I'm Rick — set my admin code</button>
+  <button class="btn alt small" id="adminBackBtn">Back</button>
+</div>
+
+<p class="foot"><span id="footId"></span><br>
+<a href="#" id="adminLink">Approve a phone / admin</a> · Points Viewer v1.0</p>
+
+<script>
+"use strict";
+var BOOK_URL = "https://points-book.dvaughan46.workers.dev";
+var LS = null;
+try { LS = window.localStorage; } catch (e) { LS = null; }
+function lsGet(k){ try { return LS ? LS.getItem(k) : null; } catch (e) { return null; } }
+function lsSet(k, v){ try { if (LS) LS.setItem(k, v); } catch (e) {} }
+function lsDel(k){ try { if (LS) LS.removeItem(k); } catch (e) {} }
+function $(id){ return document.getElementById(id); }
+function show(id){
+  ["v-loading","v-setup","v-wait","v-round","v-admin"].forEach(function(x){ $(x).style.display = x === id ? "block" : "none"; });
+}
+function post(path, payload){
+  return fetch(BOOK_URL + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload || {}) })
+    .then(function(r){ return r.json().then(function(j){ return { ok: r.ok, j: j }; }); });
+}
+
+/* Render functions copied verbatim from the Points app (app/index.html)
+   by build-view.py — do not hand-edit; rebuild instead. */
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function fmt(x){ return (Math.round(x * 100) / 100).toFixed(2); }
+function sumA(a){ var t = 0; for (var i = 0; i < a.length; i++) t += (a[i] || 0); return t; }
+function dots(n){ var s = ""; for (var i = 0; i < n; i++) s += "•"; return s; }
+function clone(o){ return JSON.parse(JSON.stringify(o)); }
+function todayStr(){ var d = new Date(); function p(n){ return (n < 10 ? "0" : "") + n; } return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
+function prettyDate(iso){ var p = String(iso || "").split("-"); if (p.length !== 3) return iso || ""; var M = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]; return M[(+p[1]) - 1] + " " + (+p[2]) + ", " + p[0]; }
+function ord(n){ return n + (n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"); }
+
+/* ---------- points math (Rick's system: gross only) ---------- */
+function ptsFor(gross, par){ if (gross == null) return 0; var d = gross - par; return d <= -2 ? 4 : d === -1 ? 3 : d === 0 ? 2 : d === 1 ? 1 : 0; }
+function avgOf(e){ return (e && e.rounds) ? e.total / e.rounds : 0; }
+function updatedEntry(e, pts){ return { total: Math.round((e.total + pts) * 100) / 100, rounds: e.rounds + 1 }; }
+
+/* ---------- courses ---------- */
+function courseNines(ck){
+  var c = COURSES[ck]; if (!c) return [];
+  if (c.nines){ return Object.keys(c.nines).map(function(k){ return { key: k, name: c.nines[k].n, pars: c.nines[k].p.slice() }; }); }
+  return [ { key: "front", name: "Front", pars: c.p.slice(0, 9) }, { key: "back", name: "Back", pars: c.p.slice(9, 18) } ];
+}
+function fmt(x){ return (Math.round(x * 100) / 100).toFixed(2); }
+function sumA(a){ var t = 0; for (var i = 0; i < a.length; i++) t += (a[i] || 0); return t; }
+function dots(n){ var s = ""; for (var i = 0; i < n; i++) s += "•"; return s; }
+function clone(o){ return JSON.parse(JSON.stringify(o)); }
+function todayStr(){ var d = new Date(); function p(n){ return (n < 10 ? "0" : "") + n; } return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
+function prettyDate(iso){ var p = String(iso || "").split("-"); if (p.length !== 3) return iso || ""; var M = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]; return M[(+p[1]) - 1] + " " + (+p[2]) + ", " + p[0]; }
+function ord(n){ return n + (n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"); }
+
+/* ---------- points math (Rick's system: gross only) ---------- */
+function ptsFor(gross, par){ if (gross == null) return 0; var d = gross - par; return d <= -2 ? 4 : d === -1 ? 3 : d === 0 ? 2 : d === 1 ? 1 : 0; }
+function avgOf(e){ return (e && e.rounds) ? e.total / e.rounds : 0; }
+function updatedEntry(e, pts){ return { total: Math.round((e.total + pts) * 100) / 100, rounds: e.rounds + 1 }; }
+
+/* ---------- courses ---------- */
+function courseNines(ck){
+  var c = COURSES[ck]; if (!c) return [];
+  if (c.nines){ return Object.keys(c.nines).map(function(k){ return { key: k, name: c.nines[k].n, pars: c.nines[k].p.slice() }; }); }
+  return [ { key: "front", name: "Front", pars: c.p.slice(0, 9) }, { key: "back", name: "Back", pars: c.p.slice(9, 18) } ];
+}
+function sumA(a){ var t = 0; for (var i = 0; i < a.length; i++) t += (a[i] || 0); return t; }
+function dots(n){ var s = ""; for (var i = 0; i < n; i++) s += "•"; return s; }
+function clone(o){ return JSON.parse(JSON.stringify(o)); }
+function todayStr(){ var d = new Date(); function p(n){ return (n < 10 ? "0" : "") + n; } return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
+function prettyDate(iso){ var p = String(iso || "").split("-"); if (p.length !== 3) return iso || ""; var M = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]; return M[(+p[1]) - 1] + " " + (+p[2]) + ", " + p[0]; }
+function ord(n){ return n + (n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"); }
+
+/* ---------- points math (Rick's system: gross only) ---------- */
+function ptsFor(gross, par){ if (gross == null) return 0; var d = gross - par; return d <= -2 ? 4 : d === -1 ? 3 : d === 0 ? 2 : d === 1 ? 1 : 0; }
+function avgOf(e){ return (e && e.rounds) ? e.total / e.rounds : 0; }
+function updatedEntry(e, pts){ return { total: Math.round((e.total + pts) * 100) / 100, rounds: e.rounds + 1 }; }
+
+/* ---------- courses ---------- */
+function courseNines(ck){
+  var c = COURSES[ck]; if (!c) return [];
+  if (c.nines){ return Object.keys(c.nines).map(function(k){ return { key: k, name: c.nines[k].n, pars: c.nines[k].p.slice() }; }); }
+  return [ { key: "front", name: "Front", pars: c.p.slice(0, 9) }, { key: "back", name: "Back", pars: c.p.slice(9, 18) } ];
+}
+function dots(n){ var s = ""; for (var i = 0; i < n; i++) s += "•"; return s; }
+function clone(o){ return JSON.parse(JSON.stringify(o)); }
+function todayStr(){ var d = new Date(); function p(n){ return (n < 10 ? "0" : "") + n; } return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
+function prettyDate(iso){ var p = String(iso || "").split("-"); if (p.length !== 3) return iso || ""; var M = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]; return M[(+p[1]) - 1] + " " + (+p[2]) + ", " + p[0]; }
+function ord(n){ return n + (n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"); }
+
+/* ---------- points math (Rick's system: gross only) ---------- */
+function ptsFor(gross, par){ if (gross == null) return 0; var d = gross - par; return d <= -2 ? 4 : d === -1 ? 3 : d === 0 ? 2 : d === 1 ? 1 : 0; }
+function avgOf(e){ return (e && e.rounds) ? e.total / e.rounds : 0; }
+function updatedEntry(e, pts){ return { total: Math.round((e.total + pts) * 100) / 100, rounds: e.rounds + 1 }; }
+
+/* ---------- courses ---------- */
+function courseNines(ck){
+  var c = COURSES[ck]; if (!c) return [];
+  if (c.nines){ return Object.keys(c.nines).map(function(k){ return { key: k, name: c.nines[k].n, pars: c.nines[k].p.slice() }; }); }
+  return [ { key: "front", name: "Front", pars: c.p.slice(0, 9) }, { key: "back", name: "Back", pars: c.p.slice(9, 18) } ];
+}
+function ptsFor(gross, par){ if (gross == null) return 0; var d = gross - par; return d <= -2 ? 4 : d === -1 ? 3 : d === 0 ? 2 : d === 1 ? 1 : 0; }
+function avgOf(e){ return (e && e.rounds) ? e.total / e.rounds : 0; }
+function updatedEntry(e, pts){ return { total: Math.round((e.total + pts) * 100) / 100, rounds: e.rounds + 1 }; }
+
+/* ---------- courses ---------- */
+function courseNines(ck){
+  var c = COURSES[ck]; if (!c) return [];
+  if (c.nines){ return Object.keys(c.nines).map(function(k){ return { key: k, name: c.nines[k].n, pars: c.nines[k].p.slice() }; }); }
+  return [ { key: "front", name: "Front", pars: c.p.slice(0, 9) }, { key: "back", name: "Back", pars: c.p.slice(9, 18) } ];
+}
+function clone(o){ return JSON.parse(JSON.stringify(o)); }
+function todayStr(){ var d = new Date(); function p(n){ return (n < 10 ? "0" : "") + n; } return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
+function prettyDate(iso){ var p = String(iso || "").split("-"); if (p.length !== 3) return iso || ""; var M = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]; return M[(+p[1]) - 1] + " " + (+p[2]) + ", " + p[0]; }
+function ord(n){ return n + (n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"); }
+
+/* ---------- points math (Rick's system: gross only) ---------- */
+function ptsFor(gross, par){ if (gross == null) return 0; var d = gross - par; return d <= -2 ? 4 : d === -1 ? 3 : d === 0 ? 2 : d === 1 ? 1 : 0; }
+function avgOf(e){ return (e && e.rounds) ? e.total / e.rounds : 0; }
+function updatedEntry(e, pts){ return { total: Math.round((e.total + pts) * 100) / 100, rounds: e.rounds + 1 }; }
+
+/* ---------- courses ---------- */
+function courseNines(ck){
+  var c = COURSES[ck]; if (!c) return [];
+  if (c.nines){ return Object.keys(c.nines).map(function(k){ return { key: k, name: c.nines[k].n, pars: c.nines[k].p.slice() }; }); }
+  return [ { key: "front", name: "Front", pars: c.p.slice(0, 9) }, { key: "back", name: "Back", pars: c.p.slice(9, 18) } ];
+}
+function prettyDate(iso){ var p = String(iso || "").split("-"); if (p.length !== 3) return iso || ""; var M = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]; return M[(+p[1]) - 1] + " " + (+p[2]) + ", " + p[0]; }
+function ord(n){ return n + (n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"); }
+
+/* ---------- points math (Rick's system: gross only) ---------- */
+function ptsFor(gross, par){ if (gross == null) return 0; var d = gross - par; return d <= -2 ? 4 : d === -1 ? 3 : d === 0 ? 2 : d === 1 ? 1 : 0; }
+function avgOf(e){ return (e && e.rounds) ? e.total / e.rounds : 0; }
+function updatedEntry(e, pts){ return { total: Math.round((e.total + pts) * 100) / 100, rounds: e.rounds + 1 }; }
+
+/* ---------- courses ---------- */
+function courseNines(ck){
+  var c = COURSES[ck]; if (!c) return [];
+  if (c.nines){ return Object.keys(c.nines).map(function(k){ return { key: k, name: c.nines[k].n, pars: c.nines[k].p.slice() }; }); }
+  return [ { key: "front", name: "Front", pars: c.p.slice(0, 9) }, { key: "back", name: "Back", pars: c.p.slice(9, 18) } ];
+}
+function ord(n){ return n + (n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"); }
+
+/* ---------- points math (Rick's system: gross only) ---------- */
+function ptsFor(gross, par){ if (gross == null) return 0; var d = gross - par; return d <= -2 ? 4 : d === -1 ? 3 : d === 0 ? 2 : d === 1 ? 1 : 0; }
+function avgOf(e){ return (e && e.rounds) ? e.total / e.rounds : 0; }
+function updatedEntry(e, pts){ return { total: Math.round((e.total + pts) * 100) / 100, rounds: e.rounds + 1 }; }
+
+/* ---------- courses ---------- */
+function courseNines(ck){
+  var c = COURSES[ck]; if (!c) return [];
+  if (c.nines){ return Object.keys(c.nines).map(function(k){ return { key: k, name: c.nines[k].n, pars: c.nines[k].p.slice() }; }); }
+  return [ { key: "front", name: "Front", pars: c.p.slice(0, 9) }, { key: "back", name: "Back", pars: c.p.slice(9, 18) } ];
+}
+function avgOf(e){ return (e && e.rounds) ? e.total / e.rounds : 0; }
+function updatedEntry(e, pts){ return { total: Math.round((e.total + pts) * 100) / 100, rounds: e.rounds + 1 }; }
+
+/* ---------- courses ---------- */
+function courseNines(ck){
+  var c = COURSES[ck]; if (!c) return [];
+  if (c.nines){ return Object.keys(c.nines).map(function(k){ return { key: k, name: c.nines[k].n, pars: c.nines[k].p.slice() }; }); }
+  return [ { key: "front", name: "Front", pars: c.p.slice(0, 9) }, { key: "back", name: "Back", pars: c.p.slice(9, 18) } ];
+}
+function roundPars(r){ return r.nines[0].pars.concat(r.nines[1].pars); }
+function courseLabel(r){ return r.courseName + " (" + r.nines[0].name + " / " + r.nines[1].name + ", par " + sumA(roundPars(r)) + ")"; }
+
+/* ---------- per-player round math ---------- */
+function pGross(pl){ return sumA(pl.scores); }
+function pPoints(pl, pars){ var t = 0; for (var i = 0; i < 18; i++) t += ptsFor(pl.scores[i], pars[i]); return t; }
+function pBlanks(pl){ var n = 0; for (var i = 0; i < 18; i++) if (pl.scores[i] == null && !pl.np[i]) n++; return n; }
+function pNP(pl){ var n = 0; for (var i = 0; i < 18; i++) if (pl.np[i]) n++; return n; }
+function pEntered(pl){ return 18 - pBlanks(pl); }
+function pComplete(pl){ return pBlanks(pl) === 0 && pNP(pl) === 0; }   // a full 18 for ratings
+function allPlayers(r){ var out = []; r.carts.forEach(function(c){ c.players.forEach(function(pl){ out.push(pl); }); }); return out; }
+
+/* Standings for a round: rated players place by +/- vs their rating at round start
+   (ties share the place). Guests and first-timers place by raw points, marked *. */
+function standings(r){
+  var pars = roundPars(r);
+  var list = allPlayers(r).map(function(pl){
+    var start = r.startRatings[pl.name];   // {total,rounds} | null
+    var pts = pPoints(pl, pars);
+    return { name: pl.name, guest: !!pl.guest, gross: pGross(pl), points: pts,
+             startAvg: start ? avgOf(start) : null,
+             vs: start ? pts - avgOf(start) : null,
+             complete: pComplete(pl), np: pNP(pl), place: null, gplace: null };
+  });
+  var rated = list.filter(function(x){ return x.vs != null; }).sort(function(a, b){ return b.vs - a.vs; });
+  rated.forEach(function(x, i){ x.place = (i > 0 && rated[i - 1].vs === x.vs) ? rated[i - 1].place : i + 1; });
+  var byPts = list.slice().sort(function(a, b){ return b.points - a.points; });
+  byPts.forEach(function(x, i){ x.gplace = (i > 0 && byPts[i - 1].points === x.points) ? byPts[i - 1].gplace : i + 1; });
+  var unrated = list.filter(function(x){ return x.vs == null; }).sort(function(a, b){ return b.points - a.points; });
+  return rated.concat(unrated);
+}
+function pGross(pl){ return sumA(pl.scores); }
+function pPoints(pl, pars){ var t = 0; for (var i = 0; i < 18; i++) t += ptsFor(pl.scores[i], pars[i]); return t; }
+function pBlanks(pl){ var n = 0; for (var i = 0; i < 18; i++) if (pl.scores[i] == null && !pl.np[i]) n++; return n; }
+function pNP(pl){ var n = 0; for (var i = 0; i < 18; i++) if (pl.np[i]) n++; return n; }
+function pEntered(pl){ return 18 - pBlanks(pl); }
+function pComplete(pl){ return pBlanks(pl) === 0 && pNP(pl) === 0; }   // a full 18 for ratings
+function allPlayers(r){ var out = []; r.carts.forEach(function(c){ c.players.forEach(function(pl){ out.push(pl); }); }); return out; }
+
+/* Standings for a round: rated players place by +/- vs their rating at round start
+   (ties share the place). Guests and first-timers place by raw points, marked *. */
+function standings(r){
+  var pars = roundPars(r);
+  var list = allPlayers(r).map(function(pl){
+    var start = r.startRatings[pl.name];   // {total,rounds} | null
+    var pts = pPoints(pl, pars);
+    return { name: pl.name, guest: !!pl.guest, gross: pGross(pl), points: pts,
+             startAvg: start ? avgOf(start) : null,
+             vs: start ? pts - avgOf(start) : null,
+             complete: pComplete(pl), np: pNP(pl), place: null, gplace: null };
+  });
+  var rated = list.filter(function(x){ return x.vs != null; }).sort(function(a, b){ return b.vs - a.vs; });
+  rated.forEach(function(x, i){ x.place = (i > 0 && rated[i - 1].vs === x.vs) ? rated[i - 1].place : i + 1; });
+  var byPts = list.slice().sort(function(a, b){ return b.points - a.points; });
+  byPts.forEach(function(x, i){ x.gplace = (i > 0 && byPts[i - 1].points === x.points) ? byPts[i - 1].gplace : i + 1; });
+  var unrated = list.filter(function(x){ return x.vs == null; }).sort(function(a, b){ return b.points - a.points; });
+  return rated.concat(unrated);
+}
+function pPoints(pl, pars){ var t = 0; for (var i = 0; i < 18; i++) t += ptsFor(pl.scores[i], pars[i]); return t; }
+function pBlanks(pl){ var n = 0; for (var i = 0; i < 18; i++) if (pl.scores[i] == null && !pl.np[i]) n++; return n; }
+function pNP(pl){ var n = 0; for (var i = 0; i < 18; i++) if (pl.np[i]) n++; return n; }
+function pEntered(pl){ return 18 - pBlanks(pl); }
+function pComplete(pl){ return pBlanks(pl) === 0 && pNP(pl) === 0; }   // a full 18 for ratings
+function allPlayers(r){ var out = []; r.carts.forEach(function(c){ c.players.forEach(function(pl){ out.push(pl); }); }); return out; }
+
+/* Standings for a round: rated players place by +/- vs their rating at round start
+   (ties share the place). Guests and first-timers place by raw points, marked *. */
+function standings(r){
+  var pars = roundPars(r);
+  var list = allPlayers(r).map(function(pl){
+    var start = r.startRatings[pl.name];   // {total,rounds} | null
+    var pts = pPoints(pl, pars);
+    return { name: pl.name, guest: !!pl.guest, gross: pGross(pl), points: pts,
+             startAvg: start ? avgOf(start) : null,
+             vs: start ? pts - avgOf(start) : null,
+             complete: pComplete(pl), np: pNP(pl), place: null, gplace: null };
+  });
+  var rated = list.filter(function(x){ return x.vs != null; }).sort(function(a, b){ return b.vs - a.vs; });
+  rated.forEach(function(x, i){ x.place = (i > 0 && rated[i - 1].vs === x.vs) ? rated[i - 1].place : i + 1; });
+  var byPts = list.slice().sort(function(a, b){ return b.points - a.points; });
+  byPts.forEach(function(x, i){ x.gplace = (i > 0 && byPts[i - 1].points === x.points) ? byPts[i - 1].gplace : i + 1; });
+  var unrated = list.filter(function(x){ return x.vs == null; }).sort(function(a, b){ return b.points - a.points; });
+  return rated.concat(unrated);
+}
+function pBlanks(pl){ var n = 0; for (var i = 0; i < 18; i++) if (pl.scores[i] == null && !pl.np[i]) n++; return n; }
+function pNP(pl){ var n = 0; for (var i = 0; i < 18; i++) if (pl.np[i]) n++; return n; }
+function pEntered(pl){ return 18 - pBlanks(pl); }
+function pComplete(pl){ return pBlanks(pl) === 0 && pNP(pl) === 0; }   // a full 18 for ratings
+function allPlayers(r){ var out = []; r.carts.forEach(function(c){ c.players.forEach(function(pl){ out.push(pl); }); }); return out; }
+
+/* Standings for a round: rated players place by +/- vs their rating at round start
+   (ties share the place). Guests and first-timers place by raw points, marked *. */
+function standings(r){
+  var pars = roundPars(r);
+  var list = allPlayers(r).map(function(pl){
+    var start = r.startRatings[pl.name];   // {total,rounds} | null
+    var pts = pPoints(pl, pars);
+    return { name: pl.name, guest: !!pl.guest, gross: pGross(pl), points: pts,
+             startAvg: start ? avgOf(start) : null,
+             vs: start ? pts - avgOf(start) : null,
+             complete: pComplete(pl), np: pNP(pl), place: null, gplace: null };
+  });
+  var rated = list.filter(function(x){ return x.vs != null; }).sort(function(a, b){ return b.vs - a.vs; });
+  rated.forEach(function(x, i){ x.place = (i > 0 && rated[i - 1].vs === x.vs) ? rated[i - 1].place : i + 1; });
+  var byPts = list.slice().sort(function(a, b){ return b.points - a.points; });
+  byPts.forEach(function(x, i){ x.gplace = (i > 0 && byPts[i - 1].points === x.points) ? byPts[i - 1].gplace : i + 1; });
+  var unrated = list.filter(function(x){ return x.vs == null; }).sort(function(a, b){ return b.points - a.points; });
+  return rated.concat(unrated);
+}
+function pNP(pl){ var n = 0; for (var i = 0; i < 18; i++) if (pl.np[i]) n++; return n; }
+function pEntered(pl){ return 18 - pBlanks(pl); }
+function pComplete(pl){ return pBlanks(pl) === 0 && pNP(pl) === 0; }   // a full 18 for ratings
+function allPlayers(r){ var out = []; r.carts.forEach(function(c){ c.players.forEach(function(pl){ out.push(pl); }); }); return out; }
+
+/* Standings for a round: rated players place by +/- vs their rating at round start
+   (ties share the place). Guests and first-timers place by raw points, marked *. */
+function standings(r){
+  var pars = roundPars(r);
+  var list = allPlayers(r).map(function(pl){
+    var start = r.startRatings[pl.name];   // {total,rounds} | null
+    var pts = pPoints(pl, pars);
+    return { name: pl.name, guest: !!pl.guest, gross: pGross(pl), points: pts,
+             startAvg: start ? avgOf(start) : null,
+             vs: start ? pts - avgOf(start) : null,
+             complete: pComplete(pl), np: pNP(pl), place: null, gplace: null };
+  });
+  var rated = list.filter(function(x){ return x.vs != null; }).sort(function(a, b){ return b.vs - a.vs; });
+  rated.forEach(function(x, i){ x.place = (i > 0 && rated[i - 1].vs === x.vs) ? rated[i - 1].place : i + 1; });
+  var byPts = list.slice().sort(function(a, b){ return b.points - a.points; });
+  byPts.forEach(function(x, i){ x.gplace = (i > 0 && byPts[i - 1].points === x.points) ? byPts[i - 1].gplace : i + 1; });
+  var unrated = list.filter(function(x){ return x.vs == null; }).sort(function(a, b){ return b.points - a.points; });
+  return rated.concat(unrated);
+}
+function pComplete(pl){ return pBlanks(pl) === 0 && pNP(pl) === 0; }   // a full 18 for ratings
+function allPlayers(r){ var out = []; r.carts.forEach(function(c){ c.players.forEach(function(pl){ out.push(pl); }); }); return out; }
+
+/* Standings for a round: rated players place by +/- vs their rating at round start
+   (ties share the place). Guests and first-timers place by raw points, marked *. */
+function standings(r){
+  var pars = roundPars(r);
+  var list = allPlayers(r).map(function(pl){
+    var start = r.startRatings[pl.name];   // {total,rounds} | null
+    var pts = pPoints(pl, pars);
+    return { name: pl.name, guest: !!pl.guest, gross: pGross(pl), points: pts,
+             startAvg: start ? avgOf(start) : null,
+             vs: start ? pts - avgOf(start) : null,
+             complete: pComplete(pl), np: pNP(pl), place: null, gplace: null };
+  });
+  var rated = list.filter(function(x){ return x.vs != null; }).sort(function(a, b){ return b.vs - a.vs; });
+  rated.forEach(function(x, i){ x.place = (i > 0 && rated[i - 1].vs === x.vs) ? rated[i - 1].place : i + 1; });
+  var byPts = list.slice().sort(function(a, b){ return b.points - a.points; });
+  byPts.forEach(function(x, i){ x.gplace = (i > 0 && byPts[i - 1].points === x.points) ? byPts[i - 1].gplace : i + 1; });
+  var unrated = list.filter(function(x){ return x.vs == null; }).sort(function(a, b){ return b.points - a.points; });
+  return rated.concat(unrated);
+}
+function allPlayers(r){ var out = []; r.carts.forEach(function(c){ c.players.forEach(function(pl){ out.push(pl); }); }); return out; }
+
+/* Standings for a round: rated players place by +/- vs their rating at round start
+   (ties share the place). Guests and first-timers place by raw points, marked *. */
+function standings(r){
+  var pars = roundPars(r);
+  var list = allPlayers(r).map(function(pl){
+    var start = r.startRatings[pl.name];   // {total,rounds} | null
+    var pts = pPoints(pl, pars);
+    return { name: pl.name, guest: !!pl.guest, gross: pGross(pl), points: pts,
+             startAvg: start ? avgOf(start) : null,
+             vs: start ? pts - avgOf(start) : null,
+             complete: pComplete(pl), np: pNP(pl), place: null, gplace: null };
+  });
+  var rated = list.filter(function(x){ return x.vs != null; }).sort(function(a, b){ return b.vs - a.vs; });
+  rated.forEach(function(x, i){ x.place = (i > 0 && rated[i - 1].vs === x.vs) ? rated[i - 1].place : i + 1; });
+  var byPts = list.slice().sort(function(a, b){ return b.points - a.points; });
+  byPts.forEach(function(x, i){ x.gplace = (i > 0 && byPts[i - 1].points === x.points) ? byPts[i - 1].gplace : i + 1; });
+  var unrated = list.filter(function(x){ return x.vs == null; }).sort(function(a, b){ return b.points - a.points; });
+  return rated.concat(unrated);
+}
+function standings(r){
+  var pars = roundPars(r);
+  var list = allPlayers(r).map(function(pl){
+    var start = r.startRatings[pl.name];   // {total,rounds} | null
+    var pts = pPoints(pl, pars);
+    return { name: pl.name, guest: !!pl.guest, gross: pGross(pl), points: pts,
+             startAvg: start ? avgOf(start) : null,
+             vs: start ? pts - avgOf(start) : null,
+             complete: pComplete(pl), np: pNP(pl), place: null, gplace: null };
+  });
+  var rated = list.filter(function(x){ return x.vs != null; }).sort(function(a, b){ return b.vs - a.vs; });
+  rated.forEach(function(x, i){ x.place = (i > 0 && rated[i - 1].vs === x.vs) ? rated[i - 1].place : i + 1; });
+  var byPts = list.slice().sort(function(a, b){ return b.points - a.points; });
+  byPts.forEach(function(x, i){ x.gplace = (i > 0 && byPts[i - 1].points === x.points) ? byPts[i - 1].gplace : i + 1; });
+  var unrated = list.filter(function(x){ return x.vs == null; }).sort(function(a, b){ return b.points - a.points; });
+  return rated.concat(unrated);
+}
+function placeLabel(x){
+  if (x.place != null) return ord(x.place);
+  return ord(x.gplace) + "*";
+}
+function flightMap(r){
+  if (!r || !r.flights || !r.startRatings) return null;
+  var ranked = allPlayers(r).filter(function(pl){ return r.startRatings[pl.name]; });
+  if (ranked.length < 2) return null;
+  ranked.sort(function(a, b){
+    var aa = avgOf(r.startRatings[a.name]), bb = avgOf(r.startRatings[b.name]);
+    if (bb !== aa) return bb - aa;
+    var ra = r.startRatings[a.name].rounds || 0, rb = r.startRatings[b.name].rounds || 0;
+    if (rb !== ra) return rb - ra;
+    return a.name < b.name ? -1 : 1;
+  });
+  var half = Math.ceil(ranked.length / 2), map = {};
+  ranked.forEach(function(pl, i){ map[pl.name] = i < half ? "A" : "B"; });
+  return map;
+}
+function gridHTML(r, players, editable){
+  var pars = roundPars(r), html = "";
+  [0, 9].forEach(function(off){
+    var nine = r.nines[off === 0 ? 0 : 1];
+    html += '<table class="grid"><tr><th style="text-align:left;padding-left:7px;">' + esc(nine.name).toUpperCase() + "</th>";
+    for (var h = 0; h < 9; h++) html += "<th>" + (off + h + 1) + "</th>";
+    html += "<th>" + (off === 0 ? "OUT" : "IN") + "</th><th>PTS</th></tr>";
+    html += '<tr><td class="nm" style="color:#7a857d;font-weight:600;">Par</td>';
+    for (h = 0; h < 9; h++) html += '<td class="par">' + pars[off + h] + "</td>";
+    html += '<td class="tt">' + sumA(pars.slice(off, off + 9)) + '</td><td class="tt">—</td></tr>';
+    players.forEach(function(pl, pi){
+      html += '<tr><td class="nm">' + esc(pl.name) + "</td>";
+      var g9 = 0, p9 = 0;
+      for (h = 0; h < 9; h++) {
+        var idx = off + h, g = pl.scores[idx];
+        var cls = "cell", inner;
+        if (pl.np[idx]) { cls += " np"; inner = "NP"; }
+        else if (g == null) { cls += (editable ? " amber" : ""); inner = "·"; }
+        else { inner = g; var gd = g - pars[idx]; cls += gd < 0 ? " und" : gd === 0 ? " par" : gd === 1 ? " bog" : " dbl"; }
+        if (!pl.np[idx] && g != null) { g9 += g; p9 += ptsFor(g, pars[idx]); }
+        var oc = editable ? ' onclick="openPad(' + pi + "," + idx + ')"' : "";
+        html += '<td class="' + cls + '"' + oc + ">" + inner + '<span class="pts">' + (pl.np[idx] ? "" : dots(ptsFor(g, pars[idx]))) + "</span></td>";
+      }
+      html += '<td class="tt">' + g9 + '</td><td class="tt">' + p9 + "</td></tr>";
+    });
+    html += "</table>";
+  });
+  return html;
+}
+function sheetHTML(r){
+  var st = standings(r);
+  var html = gridHTML(r, allPlayers(r), false);
+  html += '<table class="stand" style="margin-top:10px;"><tr><th>Player</th><th style="text-align:right;">Gross</th><th style="text-align:right;">Points</th><th style="text-align:right;">vs Rating</th><th style="text-align:right;">Place</th></tr>';
+  function sRow(x, place){
+    var vs = x.vs == null ? '<span style="color:#77837a;">no rating</span>'
+      : '<span class="' + (x.vs >= 0 ? "pos" : "neg") + '">' + (x.vs >= 0 ? "+" : "−") + fmt(Math.abs(x.vs)) + "</span>";
+    var pc = place != null && place <= 3 ? ' class="p' + place + '"' : "";
+    return "<tr" + pc + "><td><b>" + esc(x.name) + "</b>" + (x.guest ? ' <span style="color:#b45309;font-size:12px;font-weight:800;">GUEST</span>' : "")
+      + (x.np ? ' <span style="color:#9a3412;font-size:12px;font-weight:800;">' + x.np + " NP</span>" : "")
+      + "</td><td class='r'>" + x.gross + "</td><td class='r'>" + x.points + "</td><td class='r'>" + vs + "</td><td class='r'><span class='place'>" + (place != null ? ord(place) : placeLabel(x)) + "</span></td></tr>";
+  }
+  var fmH = flightMap(r);
+  if (!fmH) st.forEach(function(x){ html += sRow(x, x.place); });
+  else {
+    ["A", "B"].forEach(function(f){
+      var rows = st.filter(function(x){ return x.place != null && fmH[x.name] === f; });
+      if (!rows.length) return;
+      html += '<tr><td colspan="5" style="background:#eef2ee; font-weight:800; color:#14532d; text-align:left;">FLIGHT ' + f + "</td></tr>";
+      var prev = null, pl2 = 0;
+      rows.forEach(function(x, i){ if (!prev || prev.vs !== x.vs) pl2 = i + 1; prev = x; html += sRow(x, pl2); });
+    });
+    var un = st.filter(function(x){ return x.place == null; });
+    if (un.length) {
+      html += '<tr><td colspan="5" style="background:#eef2ee; font-weight:800; color:#14532d; text-align:left;">ALSO PLAYED — NO FLIGHT</td></tr>';
+      un.forEach(function(x){ html += sRow(x, null); });
+    }
+  }
+  html += "</table>";
+  if (st.some(function(x){ return x.vs == null; })) html += '<p style="font-size:13px;color:#5b665e;margin-top:8px;">* Guests and first-timers have no rating to beat, so their place is by points. Places in the book game are by +/− vs rating; ties stand as ties.</p>';
+  return html;
+}
+function bookRows(book){
+  return Object.keys(book).map(function(nm){ return { name: nm, total: book[nm].total, rounds: book[nm].rounds, avg: avgOf(book[nm]) }; })
+    .sort(function(a, b){ return a.avg - b.avg; });
+}
+function bookTableHTML(book){
+  var rows = bookRows(book);
+  var html = '<table class="stand"><tr><th>Player</th><th style="text-align:right;">Rating</th><th style="text-align:right;">Rounds</th><th style="text-align:right;">Total pts</th></tr>';
+  rows.forEach(function(rw){ html += "<tr><td><b>" + esc(rw.name) + "</b></td><td class='r'>" + fmt(rw.avg) + "</td><td class='r'>" + rw.rounds + "</td><td class='r'>" + fmt(rw.total) + "</td></tr>"; });
+  return html + "</table>";
+}
+
+var myCode = lsGet("pcview.code");
+var myLabel = lsGet("pcview.label");
+
+function footId(){
+  $("footId").textContent = myCode ? ("This phone: " + (myLabel || "") + " · code " + myCode) : "";
+}
+function prettyStamp(iso){
+  if (!iso) return "";
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) + ", " +
+         d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+function loadBook(){
+  show("v-loading");
+  post("/view/book", { code: myCode }).then(function(res){
+    if (!res.ok) { checkStatus(); return; }
+    var j = res.j;
+    if (!j.round) {
+      $("roundTitle").textContent = "No rounds yet";
+      $("roundSub").textContent = "The book is empty — the first finished round will show here.";
+      $("roundBody").innerHTML = "";
+      $("bookTitle").textContent = "The book";
+      $("bookBody").innerHTML = bookTableHTML(j.players || {});
+      show("v-round"); footId(); return;
+    }
+    var r = j.round;
+    $("roundTitle").textContent = r.courseName + " — " + prettyDate(r.date);
+    $("roundSub").textContent = r.nines[0].name + " / " + r.nines[1].name + " · book updated " + prettyStamp(j.at);
+    $("roundBody").innerHTML = sheetHTML(r);
+    var book = r.postBook || j.players;
+    $("bookTitle").textContent = r.applied ? "The book after this round" : "Ratings — this round didn't change the book";
+    $("bookBody").innerHTML = bookTableHTML(book);
+    show("v-round"); footId();
+  }).catch(function(){ show("v-wait"); $("waitErr").textContent = "Couldn't reach the book — check your connection and tap Check again."; fillWait(); });
+}
+function fillWait(){
+  $("waitCode").textContent = myCode ? (myCode.slice(0, 3) + " " + myCode.slice(3)) : "";
+  $("waitLabel").textContent = myLabel ? ("Phone: " + myLabel) : "";
+  footId();
+}
+function checkStatus(){
+  if (!myCode) { show("v-setup"); return; }
+  post("/view/status", { code: myCode }).then(function(res){
+    var st = res.j && res.j.status;
+    if (st === "approved") loadBook();
+    else if (st === "pending") { fillWait(); show("v-wait"); }
+    else { lsDel("pcview.code"); lsDel("pcview.label"); myCode = null; myLabel = null; footId(); show("v-setup"); $("setupErr").textContent = "This phone isn't on the list anymore — set it up again."; }
+  }).catch(function(){ fillWait(); show("v-wait"); $("waitErr").textContent = "Couldn't check — tap Check again when you have signal."; });
+}
+$("setupBtn").addEventListener("click", function(){
+  var label = $("nameIn").value.trim();
+  if (!label) { $("setupErr").textContent = "Type your name first."; return; }
+  var code = "";
+  var arr = new Uint32Array(1);
+  for (var i = 0; i < 6; i++) { window.crypto.getRandomValues(arr); code += String(arr[0] % 10); }
+  $("setupErr").textContent = "";
+  post("/view/register", { code: code, label: label }).then(function(res){
+    if (!res.ok) { $("setupErr").textContent = (res.j && res.j.error) || "Something went wrong — try again."; return; }
+    myCode = code; myLabel = label;
+    lsSet("pcview.code", code); lsSet("pcview.label", label);
+    if (res.j.status === "approved") loadBook(); else { fillWait(); show("v-wait"); }
+  }).catch(function(){ $("setupErr").textContent = "Couldn't reach the book — check your connection and try again."; });
+});
+$("checkBtn").addEventListener("click", function(){ $("waitErr").textContent = ""; checkStatus(); });
+$("refreshBtn").addEventListener("click", loadBook);
+
+/* ---------- admin ---------- */
+var lastScreen = "v-setup";
+$("adminLink").addEventListener("click", function(ev){
+  ev.preventDefault();
+  lastScreen = ["v-setup","v-wait","v-round"].filter(function(x){ return $(x).style.display !== "none"; })[0] || "v-setup";
+  show("v-admin");
+});
+$("adminBackBtn").addEventListener("click", function(){ show(lastScreen); });
+function adminMsg(html){ $("adminMsg").innerHTML = html; }
+function adminCode(){ return $("adminIn").value.trim(); }
+$("approveBtn").addEventListener("click", function(){
+  var ac = adminCode(), pc = $("phoneIn").value.replace(/\D/g, "");
+  if (!ac) { adminMsg('<div class="err">Type your admin code first.</div>'); return; }
+  if (!/^\d{6}$/.test(pc)) { adminMsg('<div class="err">The phone code is 6 digits.</div>'); return; }
+  post("/view/approve", { adminCode: ac, code: pc }).then(function(res){
+    if (res.ok) adminMsg('<div class="ok">Approved — ' + esc(res.j.label || pc) + " (approved by " + esc(res.j.approvedBy) + "). Their rounds will show now.</div>");
+    else adminMsg('<div class="err">' + esc((res.j && res.j.error) || "Approval failed.") + "</div>");
+  }).catch(function(){ adminMsg('<div class="err">Couldn\'t reach the book — try again.</div>'); });
+});
+$("listBtn").addEventListener("click", function(){
+  var ac = adminCode();
+  if (!ac) { adminMsg('<div class="err">Type your admin code first.</div>'); return; }
+  post("/view/list", { adminCode: ac }).then(function(res){
+    if (!res.ok) { adminMsg('<div class="err">' + esc((res.j && res.j.error) || "List failed.") + "</div>"); return; }
+    var h = '<table class="stand"><tr><th>Phone</th><th>Code</th><th>Status</th></tr>';
+    res.j.phones.forEach(function(p){
+      h += "<tr><td><b>" + esc(p.label) + "</b></td><td>" + esc(p.code) + "</td><td>" + esc(p.status) + (p.approvedBy ? " (by " + esc(p.approvedBy) + ")" : "") + "</td></tr>";
+    });
+    h += "</table>";
+    h += '<p class="note">Admin codes — Dan: ' + (res.j.admins.dan.set ? (res.j.admins.dan.active ? "set, active" : "set, OFF") : "not set")
+       + " · Rick: " + (res.j.admins.rick.set ? (res.j.admins.rick.active ? "set, active" : "set, OFF") : "not set") + "</p>";
+    $("listOut").innerHTML = h;
+  }).catch(function(){ adminMsg('<div class="err">Couldn\'t reach the book — try again.</div>'); });
+});
+function rickSwitch(path){
+  var ac = adminCode();
+  if (!ac) { adminMsg('<div class="err">Type your admin code first.</div>'); return; }
+  post(path, { adminCode: ac, who: "rick" }).then(function(res){
+    if (res.ok) adminMsg('<div class="ok">Rick\'s admin code is now ' + (res.j.active ? "ACTIVE." : "OFF.") + "</div>");
+    else adminMsg('<div class="err">' + esc((res.j && res.j.error) || "That didn't work.") + "</div>");
+  }).catch(function(){ adminMsg('<div class="err">Couldn\'t reach the book — try again.</div>'); });
+}
+$("rickOnBtn").addEventListener("click", function(){ rickSwitch("/view/admin-activate"); });
+$("rickOffBtn").addEventListener("click", function(){ rickSwitch("/view/admin-revoke"); });
+function adminSetup(who){
+  var ac = adminCode();
+  if (!ac || ac.length < 4) { adminMsg('<div class="err">Type the admin code you want (at least 4 characters) in the admin code box first.</div>'); return; }
+  post("/view/admin-setup", { who: who, code: ac }).then(function(res){
+    if (res.ok) adminMsg('<div class="ok">Admin code set for ' + who + (res.j.active ? " — it is active now." : " — it starts OFF until Dan activates it.") + "</div>");
+    else adminMsg('<div class="err">' + esc((res.j && res.j.error) || "Setup failed.") + "</div>");
+  }).catch(function(){ adminMsg('<div class="err">Couldn\'t reach the book — try again.</div>'); });
+}
+$("setupDanBtn").addEventListener("click", function(){ adminSetup("dan"); });
+$("setupRickBtn").addEventListener("click", function(){ adminSetup("rick"); });
+
+footId();
+checkStatus();
+</script>
+</body>
+</html>
