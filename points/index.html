@@ -844,6 +844,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    (tap in / tap out, the quiet note and auto-hop at 4).
    DIRECTIONS "Starting a round" updated in the same ship, per
    house rule.
+   v5.6 (Dec 29, 2026): SKINS TOTALS MOVE TO THE SHEET (Dan's
+   screenshot, minutes after v5.5): the finish page — grid,
+   standings, APPLY RATINGS — showed the Skin rows but no
+   totals; they only appeared later, inside the Finals. The
+   Skins block now belongs to the SHEET itself, right under
+   the standings table, so it shows on the finish page, the
+   sheet view, and everywhere the sheet renders — and the
+   Finals no longer repeats it. Totals were always the
+   sheet's business; the places stay the Finals'.
    v5.5 (Dec 29, 2026): the LIVE SKINS SUMMARY (Dan's ask after
    his v5.4 practice test): on the scoring screen, under the
    group standings ("points so far"), a running Skins line when
@@ -942,7 +951,7 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v5.5";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v5.6";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
@@ -2643,6 +2652,7 @@ function sheetHTML(r){
   }
   html += "</table>";
   if (st.some(function(x){ return x.vs == null; })) html += '<p style="font-size:13px;color:#5b665e;margin-top:8px;">* Guests and first-timers have no rating to beat, so their place is by points. Places in the book game are by +/− vs rating; ties stand as ties.</p>';
+  html += skinsHTML(r);
   return html;
 }
 function openMerge(){
@@ -3651,7 +3661,6 @@ function finalsHTML(r){
     finalsRows(r).forEach(function(fr){ html += fRow(fr, fr.x.place); });
     html += "</table>";
     html += '<p style="font-size:13px;color:#5b665e;margin-top:8px;">Places are by +/− vs the average each man carried in. Change is what today did to his average.</p>';
-    html += skinsHTML(r);
     return html;
   }
   var rows = finalsRows(r);
@@ -3670,7 +3679,6 @@ function finalsHTML(r){
     html += "</table>";
   }
   html += '<p style="font-size:13px;color:#5b665e;margin-top:8px;">Places are by +/− vs the average each man carried in, inside each flight. Flights were set by that same average — top half A, bottom half B.</p>';
-  html += skinsHTML(r);
   return html;
 }
 
