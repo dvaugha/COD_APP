@@ -1,10 +1,14 @@
-/* Points Card — shared book storage (v2.2, Dec 28, 2026)
+/* Points Card — shared book storage (v2.3, Dec 29, 2026)
    v1.0 (Nov 23, 2026) plus the PLAYER VIEWER endpoints Dan approved
    Dec 28, 2026 (designed Dec 20, 2026). v2.1: /view/book returns all
    rounds (history). v2.2: /view/mint — an admin makes a setup link
    (pre-approved code in a #c= link) so a player never has to show a
-   code or wait for approval. The /book/* protocol is unchanged —
-   the app keeps working exactly as before.
+   code or wait for approval. v2.3 (the names-by-number ship):
+   /view/book also returns the book's roster (id -> name) so the
+   viewer can put names back on an id-keyed book, and /book/put
+   refuses to lower the book's version — a pre-v5.3 app can never
+   overwrite a converted (v2) book. The rest of the /book/*
+   protocol is unchanged.
 
    Storage layout (KV binding: BOOK):
      "book"        -> { rev, book, at }          the current shared book
@@ -132,7 +136,7 @@ async function viewEndpoint(request, env, path) {
       rounds = JSON.parse(JSON.stringify(cur.book.rounds));
       rounds.forEach((r) => { delete r.preBook; });   // the viewer never needs the undo snapshots
     }
-    return json({ rev: cur.rev, at: cur.at, round: rounds.length ? rounds[0] : null, rounds: rounds, players: cur.book.players || {} });
+    return json({ rev: cur.rev, at: cur.at, round: rounds.length ? rounds[0] : null, rounds: rounds, players: cur.book.players || {}, roster: cur.book.roster || null });
   }
 
   if (path === "/view/admin-setup") {
@@ -248,6 +252,13 @@ export default {
       }
       if (JSON.stringify(book).length > 2000000) return json({ error: "book too large" }, 413);
       if (body.baseRev !== cur.rev) return json({ error: "stale", rev: cur.rev });
+      /* v2.3: the book-version guard — a put may raise the book's
+         version (the v1 -> v2 names-by-number conversion) but may
+         never lower it, and once the book is v2+, puts must be v2+.
+         A stale pre-v5.3 app can therefore never overwrite a
+         converted book. */
+      const newVer = book.version || 1, curVer = cur.book ? (cur.book.version || 1) : 1;
+      if (newVer < curVer || (curVer >= 2 && newVer !== curVer)) return json({ error: "version", rev: cur.rev });
       if (cur.book) {
         await env.BOOK.put("snap:" + cur.rev, JSON.stringify(cur), { expirationTtl: 7776000 });
       }

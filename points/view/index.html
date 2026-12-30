@@ -133,7 +133,7 @@
 </div>
 
 <p class="foot"><span id="footId"></span><br>
-<a href="#" id="adminLink">Approve a phone / admin</a> · Points Viewer v1.2</p>
+<a href="#" id="adminLink">Approve a phone / admin</a> · Points Viewer v1.3</p>
 
 <script>
 "use strict";
@@ -587,11 +587,35 @@ function prettyStamp(iso){
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) + ", " +
          d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
+/* Viewer v1.3 (names-by-number, Dec 29, 2026): the shared book now
+   keys players by background id, with the names in j.roster. The
+   render functions above are the app's own name-based ones, so the
+   payload is translated back to names on arrival — display only;
+   the book itself is never touched. A book with no roster (older
+   shape) passes through unchanged. */
+function translateBook(j){
+  var roster = j && j.roster;
+  if (!roster) return j;
+  function nm(id){ var e = roster[id]; return e ? e.name : String(id); }
+  function rekey(obj){ if (!obj) return obj; var out = {}; Object.keys(obj).forEach(function(k){ out[nm(k)] = obj[k]; }); return out; }
+  function tr(r){
+    if (!r) return r;
+    (r.carts || []).forEach(function(ct){ (ct.players || []).forEach(function(pl){ if (pl.id != null) { pl.name = nm(pl.id); delete pl.id; } }); });
+    if (r.startRatings) r.startRatings = rekey(r.startRatings);
+    if (r.startAvg) r.startAvg = rekey(r.startAvg);
+    if (r.postBook) r.postBook = rekey(r.postBook);
+    return r;
+  }
+  (j.rounds || []).forEach(tr);
+  if (j.round) tr(j.round);
+  j.players = rekey(j.players || {});
+  return j;
+}
 function loadBook(){
   show("v-loading");
   post("/view/book", { code: myCode }).then(function(res){
     if (!res.ok) { checkStatus(); return; }
-    var j = res.j;
+    var j = translateBook(res.j);
     if (!j.round) {
       $("roundTitle").textContent = "No rounds yet";
       $("roundSub").textContent = "The book is empty — the first finished round will show here.";
