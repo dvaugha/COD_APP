@@ -133,7 +133,7 @@
 </div>
 
 <p class="foot"><span id="footId"></span><br>
-<a href="#" id="adminLink">Approve a phone / admin</a> · Points Viewer v1.5</p>
+<a href="#" id="adminLink">Approve a phone / admin</a> · Points Viewer v1.6</p>
 
 <script>
 "use strict";
@@ -648,7 +648,6 @@ function skinsViewHTML(r){
     var h = '<p style="font-weight:800; font-size:15px; color:#14532d; margin:10px 0 2px;">' + label.toUpperCase() + '</p><table class="stand">';
     names.forEach(function(n){ h += "<tr><td><b>" + esc(n) + "</b></td><td class='r'>" + c.totals[n] + "</td></tr>"; });
     h += "</table>";
-    if (c.unclaimed) h += '<p style="font-size:13px;color:#77837a;margin-top:4px;">' + c.unclaimed + ' unclaimed</p>';
     return h;
   }
   var html = '<h2 style="font-size:19px;margin:16px 0 6px;">🏌️ Skins' + (r.carryover ? ' — with carryovers' : '') + '</h2>';
