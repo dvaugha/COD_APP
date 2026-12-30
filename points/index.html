@@ -844,6 +844,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    (tap in / tap out, the quiet note and auto-hop at 4).
    DIRECTIONS "Starting a round" updated in the same ship, per
    house rule.
+   v5.5 (Dec 29, 2026): the LIVE SKINS SUMMARY (Dan's ask after
+   his v5.4 practice test): on the scoring screen, under the
+   group standings ("points so far"), a running Skins line when
+   the round has SKINS checked — this group's totals, plus an
+   All players line when there's more than one group, and under
+   carryover a "N riding on the next hole" note. Same skinsFor
+   math as the sheet. One math guard came with it: a hole where
+   NOBODY in a contest has a score yet no longer counts as a
+   tie (it isn't one — it just hasn't been played), so a live
+   carry count only ever builds on holes actually played; on a
+   finished card, where every hole has scores, nothing changes.
    v5.4 (Dec 29, 2026): SKINS (Rick's ask, Dan's design, settled
    that evening). A side bet wholly apart from the points game:
    low gross on a hole takes the skin. A SKINS checkbox in NEW
@@ -931,7 +942,7 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v5.4";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v5.5";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
@@ -1153,7 +1164,7 @@ var DIR_SECTIONS = [
     "<p>Photograph the paper cards, always. If the app and the paper ever disagree, the paper wins and the app gets fixed.</p>" },
   { key: "else", q: "Everything else — flights, guests, photos, texts", title: "Everything else", html:
     "<p><b>FLIGHTS:</b> the checkbox in NEW ROUND setup splits the sheet's places into Flight A and Flight B by average. Groups and carts never change — scoring only.</p>" +
-    "<p><b>SKINS:</b> Rick's side bet, separate from points. The SKINS checkbox in NEW ROUND setup turns it on: low gross on a hole takes the skin, kept for every player and shown for each group and for all. CARRYOVER (indented under SKINS) makes a tied hole carry its skin to the next hole; off, a tied hole is halved. Skins never change points or ratings.</p>" +
+    "<p><b>SKINS:</b> Rick's side bet, separate from points. The SKINS checkbox in NEW ROUND setup turns it on: low gross on a hole takes the skin, kept for every player and shown for each group and for all. CARRYOVER (indented under SKINS) makes a tied hole carry its skin to the next hole; off, a tied hole is halved. During the round, the scoring screen keeps a running Skins line under the group standings. Skins never change points or ratings.</p>" +
     "<p><b>A GUEST:</b> in setup, type his name and tap <b>ADD AS GUEST</b>. He plays for points with no rating, shows under “Also played,” and is not ranked. A newcomer joining the book: <b>ADD TO THE BOOK</b> — his first rated round starts his rating.</p>" +
     "<p><b>PHOTO READ:</b> photograph a paper card from the round board and the app reads the scores in. Check every flagged number against the paper before you confirm — the read is a helper, the paper is the truth.</p>" +
     "<p><b>TEXT THIS GROUP:</b> on a finished sheet, opens a text to the men who played that round, results typed in. Their numbers live under <b>GROUP NUMBERS</b> on the home page, on this phone only. Attach the sheet picture in Messages by hand.</p>" +
@@ -2229,7 +2240,7 @@ function renderLive(){
   else if (pos > 0 && ct.players.every(function(pl){ return holeEntered(pl, order[pos - 1]); })) boxes = '<div class="donebanner">✓ HOLE ' + (order[pos - 1] + 1) + ' COMPLETE</div>' + boxes;
   document.getElementById("liveBoxes").innerHTML = boxes;
   var _ls = document.getElementById("liveStand");
-  if (_ls) { _ls.style.display = ""; _ls.innerHTML = liveStandHTML(ct.players, pars, r.startAvg); }
+  if (_ls) { _ls.style.display = ""; var _skL = skinsLiveHTML(r); _ls.innerHTML = liveStandHTML(ct.players, pars, r.startAvg) + (_skL ? "<br>" + _skL : ""); }
   document.getElementById("liveRows").innerHTML = ct.players.map(function(pl, pi){
     return stepRowHTML(pl, pi, pars, h, "live", liveVsText(pl, pars), "");
   }).join("");
@@ -3502,6 +3513,25 @@ function simulateGroupPacket(){
 /* ---------- FLIGHTS (v3.2, Dan's checkbox design) ---------- */
 function setupFlightsToggle(on){ if (typeof setup !== "undefined" && setup) setup.flights = !!on; }
 function setupSkinsToggle(on){ if (typeof setup !== "undefined" && setup) setup.skins = !!on; }
+/* The live summary (v5.5, Dan's ask): under the group standings
+   on the scoring screen — this group's skins so far, an All
+   players line when there's more than one group, and the
+   carryover "riding" count (skinsFor's unclaimed, which mid-
+   round is exactly the trailing tied holes actually played). */
+function skinsLiveHTML(r){
+  var sk = skinsFor(r); if (!sk) return "";
+  function line(c){
+    var ids = Object.keys(c.totals);
+    if (!ids.length) return "none yet";
+    ids.sort(function(a, b){ return (c.totals[b] - c.totals[a]) || nm(a).localeCompare(nm(b)); });
+    return ids.map(function(id){ return esc(nm(id)) + " " + c.totals[id]; }).join(" · ");
+  }
+  function riding(c){ return r.carryover && c.unclaimed ? " · " + c.unclaimed + " riding on the next hole" : ""; }
+  var mine = sk.groups[curCart] || sk.all;
+  var html = "<b>Skins so far</b> — " + line(mine) + riding(mine);
+  if (sk.groups.length > 1) html += "<br>All players: " + line(sk.all) + riding(sk.all);
+  return html;
+}
 function setupCarryoverToggle(on){ if (typeof setup !== "undefined" && setup) setup.carryover = !!on; }
 /* SKINS (v5.4, Rick's ask via Dan): a side bet wholly apart from
    the points game — low gross on a hole takes the skin. Kept for
@@ -3523,6 +3553,7 @@ function skinsFor(r){
         if (best === null || pl.scores[h] < best) { best = pl.scores[h]; winId = pl.id; tie = false; }
         else if (pl.scores[h] === best) tie = true;
       });
+      if (best === null) { per[h] = null; return; }
       if (winId && !tie) { per[h] = { id: winId, n: r.carryover ? pot : 1 }; totals[winId] = (totals[winId] || 0) + per[h].n; pot = 1; }
       else { per[h] = null; if (r.carryover) pot++; }
     });
