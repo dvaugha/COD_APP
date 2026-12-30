@@ -844,6 +844,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    (tap in / tap out, the quiet note and auto-hop at 4).
    DIRECTIONS "Starting a round" updated in the same ship, per
    house rule.
+   v5.7 (Dec 29, 2026): SKINS TOTALS, ONE MAN PER ROW (Dan's
+   ask on the v5.6 sheet): the totals no longer run together
+   on one " · "-joined line — each contest (All players, each
+   group) is a small table with a row per player, name left,
+   skins right, in the sheet's own standings style. The live
+   summary line and the text message stay compact; the viewer
+   matches in v1.5.
    v5.6 (Dec 29, 2026): SKINS TOTALS MOVE TO THE SHEET (Dan's
    screenshot, minutes after v5.5): the finish page — grid,
    standings, APPLY RATINGS — showed the Skin rows but no
@@ -951,7 +958,7 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v5.6";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v5.7";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
@@ -3597,15 +3604,18 @@ function skinsTextLines(r){
 }
 function skinsHTML(r){
   var sk = skinsFor(r); if (!sk) return "";
-  function line(label, c){
+  function block(label, c){
     var ids = Object.keys(c.totals); if (!ids.length) return "";
     ids.sort(function(a, b){ return (c.totals[b] - c.totals[a]) || nm(a).localeCompare(nm(b)); });
-    return '<p style="font-size:15px;margin:2px 0;"><b>' + label + ':</b> ' + ids.map(function(id){ return esc(nm(id)) + " " + c.totals[id]; }).join(" · ")
-      + (c.unclaimed ? ' <span style="color:#77837a;">(' + c.unclaimed + ' unclaimed)</span>' : "") + '</p>';
+    var h = '<p style="font-weight:800; font-size:15px; color:#14532d; margin:10px 0 2px;">' + label.toUpperCase() + '</p><table class="stand">';
+    ids.forEach(function(id){ h += "<tr><td><b>" + esc(nm(id)) + "</b></td><td class='r'>" + c.totals[id] + "</td></tr>"; });
+    h += "</table>";
+    if (c.unclaimed) h += '<p style="font-size:13px;color:#77837a;margin-top:4px;">' + c.unclaimed + ' unclaimed</p>';
+    return h;
   }
   var html = '<h2 style="font-size:19px;margin:16px 0 6px;">🏌️ Skins' + (r.carryover ? ' — with carryovers' : '') + '</h2>';
-  html += line("All players", sk.all);
-  if (sk.groups.length > 1) sk.groups.forEach(function(g, i){ html += line("Group " + (i + 1), g); });
+  html += block("All players", sk.all);
+  if (sk.groups.length > 1) sk.groups.forEach(function(g, i){ html += block("Group " + (i + 1), g); });
   html += '<p style="font-size:13px;color:#5b665e;margin-top:6px;">Low gross on the hole takes the skin' + (r.carryover ? '; a tied hole carries to the next.' : '; a tied hole is halved — no skin.') + ' The Skin rows on the grid show who took each hole. Skins never touch points or ratings.</p>';
   return html;
 }
