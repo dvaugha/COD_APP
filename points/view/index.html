@@ -133,7 +133,7 @@
 </div>
 
 <p class="foot"><span id="footId"></span><br>
-<a href="#" id="adminLink">Approve a phone / admin</a> · Points Viewer v1.3</p>
+<a href="#" id="adminLink">Approve a phone / admin</a> · Points Viewer v1.4</p>
 
 <script>
 "use strict";
@@ -611,6 +611,49 @@ function translateBook(j){
   j.players = rekey(j.players || {});
   return j;
 }
+/* Viewer v1.4 (Skins, Dec 29, 2026): the app's Skins side bet,
+   computed here from the translated (name-shape) round — the
+   viewer's extracted render functions predate the bet, so this
+   small local version mirrors the app's math: low gross takes
+   the skin, kept for all players and for each group; carryover
+   piles a tied hole's skin onto the next, in play order. */
+function skinsForView(r){
+  if (!r || !r.skins) return null;
+  var order = [];
+  var start = r.startHole === 10 ? 9 : 0;
+  for (var i = 0; i < 18; i++) order.push((start + i) % 18);
+  function contest(members){
+    var totals = {}, pot = 1;
+    order.forEach(function(h){
+      var best = null, win = null, tie = false;
+      members.forEach(function(pl){
+        if (pl.np[h] || pl.scores[h] == null) return;
+        if (best === null || pl.scores[h] < best) { best = pl.scores[h]; win = pl.name; tie = false; }
+        else if (pl.scores[h] === best) tie = true;
+      });
+      if (win && !tie) { totals[win] = (totals[win] || 0) + (r.carryover ? pot : 1); pot = 1; }
+      else if (r.carryover) pot++;
+    });
+    return { totals: totals, unclaimed: r.carryover ? pot - 1 : 0 };
+  }
+  var all = [];
+  (r.carts || []).forEach(function(ct){ (ct.players || []).forEach(function(pl){ all.push(pl); }); });
+  return { all: contest(all), groups: (r.carts || []).map(function(ct){ return contest(ct.players); }) };
+}
+function skinsViewHTML(r){
+  var sk = skinsForView(r); if (!sk) return "";
+  function line(label, c){
+    var names = Object.keys(c.totals); if (!names.length) return "";
+    names.sort(function(a, b){ return (c.totals[b] - c.totals[a]) || a.localeCompare(b); });
+    return '<p style="font-size:15px;margin:2px 0;"><b>' + label + ':</b> ' + names.map(function(n){ return esc(n) + " " + c.totals[n]; }).join(" · ")
+      + (c.unclaimed ? ' <span style="color:#77837a;">(' + c.unclaimed + ' unclaimed)</span>' : "") + '</p>';
+  }
+  var html = '<h2 style="font-size:19px;margin:16px 0 6px;">🏌️ Skins' + (r.carryover ? ' — with carryovers' : '') + '</h2>';
+  html += line("All players", sk.all);
+  if (sk.groups.length > 1) sk.groups.forEach(function(g, i){ html += line("Group " + (i + 1), g); });
+  html += '<p class="note" style="margin-top:6px;">Low gross on the hole takes the skin' + (r.carryover ? '; a tied hole carries to the next.' : '; a tied hole is halved — no skin.') + ' Skins never touch points or ratings.</p>';
+  return html;
+}
 function loadBook(){
   show("v-loading");
   post("/view/book", { code: myCode }).then(function(res){
@@ -629,7 +672,7 @@ function loadBook(){
     var r = j.round;
     $("roundTitle").textContent = r.courseName + " — " + prettyDate(r.date);
     $("roundSub").textContent = r.nines[0].name + " / " + r.nines[1].name + " · book updated " + prettyStamp(j.at);
-    $("roundBody").innerHTML = sheetHTML(r);
+    $("roundBody").innerHTML = sheetHTML(r) + skinsViewHTML(r);
     var book = r.postBook || j.players;
     $("bookTitle").textContent = r.applied ? "The book after this round" : "Ratings — this round didn't change the book";
     $("bookBody").innerHTML = bookTableHTML(book);
@@ -638,7 +681,7 @@ function loadBook(){
     var hh = "";
     rounds.slice(1).forEach(function(hr){
       hh += '<details class="hist"><summary>' + esc(hr.courseName) + " — " + esc(prettyDate(hr.date)) + "</summary>"
-          + sheetHTML(hr)
+          + sheetHTML(hr) + skinsViewHTML(hr)
           + (hr.postBook ? '<p class="note" style="margin-top:10px;"><b>Book after this round</b></p>' + bookTableHTML(hr.postBook) : "")
           + "</details>";
     });
