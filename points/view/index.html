@@ -133,7 +133,7 @@
 </div>
 
 <p class="foot"><span id="footId"></span><br>
-<a href="#" id="adminLink">Approve a phone / admin</a> · Points Viewer v1.4</p>
+<a href="#" id="adminLink">Approve a phone / admin</a> · Points Viewer v1.5</p>
 
 <script>
 "use strict";
@@ -645,8 +645,11 @@ function skinsViewHTML(r){
   function line(label, c){
     var names = Object.keys(c.totals); if (!names.length) return "";
     names.sort(function(a, b){ return (c.totals[b] - c.totals[a]) || a.localeCompare(b); });
-    return '<p style="font-size:15px;margin:2px 0;"><b>' + label + ':</b> ' + names.map(function(n){ return esc(n) + " " + c.totals[n]; }).join(" · ")
-      + (c.unclaimed ? ' <span style="color:#77837a;">(' + c.unclaimed + ' unclaimed)</span>' : "") + '</p>';
+    var h = '<p style="font-weight:800; font-size:15px; color:#14532d; margin:10px 0 2px;">' + label.toUpperCase() + '</p><table class="stand">';
+    names.forEach(function(n){ h += "<tr><td><b>" + esc(n) + "</b></td><td class='r'>" + c.totals[n] + "</td></tr>"; });
+    h += "</table>";
+    if (c.unclaimed) h += '<p style="font-size:13px;color:#77837a;margin-top:4px;">' + c.unclaimed + ' unclaimed</p>';
+    return h;
   }
   var html = '<h2 style="font-size:19px;margin:16px 0 6px;">🏌️ Skins' + (r.carryover ? ' — with carryovers' : '') + '</h2>';
   html += line("All players", sk.all);
