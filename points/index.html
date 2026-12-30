@@ -225,6 +225,14 @@
       <input type="checkbox" id="setFlights" style="width:24px; height:24px; margin-top:1px;" onchange="setupFlightsToggle(this.checked)">
       <span>FLIGHTS<span style="display:block; font-size:13px; font-weight:600; color:#5b665e;">Split the sheet's places into Flight A (top half by average) and Flight B. The groups ride exactly as set up — flights only change the places.</span></span>
     </label>
+    <label style="display:flex; gap:10px; align-items:flex-start; margin-top:10px; font-size:16px; font-weight:700; line-height:1.4;">
+      <input type="checkbox" id="setSkins" style="width:24px; height:24px; margin-top:1px;" onchange="setupSkinsToggle(this.checked)">
+      <span>SKINS<span style="display:block; font-size:13px; font-weight:600; color:#5b665e;">Rick's side bet, separate from points: low gross on a hole takes the skin. Kept for every player — shown for each group and for all.</span></span>
+    </label>
+    <label style="display:flex; gap:10px; align-items:flex-start; margin-top:2px; margin-left:34px; font-size:15px; font-weight:700; line-height:1.4;">
+      <input type="checkbox" id="setCarryover" style="width:22px; height:22px; margin-top:1px;" onchange="setupCarryoverToggle(this.checked)">
+      <span>CARRYOVER<span style="display:block; font-size:13px; font-weight:600; color:#5b665e;">A tied hole carries its skin to the next hole. Off: a tied hole is halved — no skin.</span></span>
+    </label>
     <label class="lbl" for="setStartHole">Starting hole</label>
     <select id="setStartHole" onchange="setup.startHole = parseInt(this.value, 10)">
       <option value="1">Hole 1</option>
@@ -836,6 +844,24 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    (tap in / tap out, the quiet note and auto-hop at 4).
    DIRECTIONS "Starting a round" updated in the same ship, per
    house rule.
+   v5.4 (Dec 29, 2026): SKINS (Rick's ask, Dan's design, settled
+   that evening). A side bet wholly apart from the points game:
+   low gross on a hole takes the skin. A SKINS checkbox in NEW
+   ROUND setup (off by default, per round, right under FLIGHTS)
+   turns it on, with a CARRYOVER checkbox indented beneath it —
+   ticked, a tied hole carries its skin to the next hole; unticked,
+   a tied hole is halved and worth nothing. The app keeps skins
+   for ALL players and shows them two ways: each group against
+   itself, and the whole field. The finished sheet gains Skin
+   rows on the grid (All, plus one per group) and a Skins section
+   in the Finals; the sheet image and the text-the-group message
+   carry the tallies too. A man who NPs a hole can't take its
+   skin; skins left unclaimed after the 18th under carryover are
+   shown as unclaimed and simply die. Pure display math on the
+   round's scores — skins never touch points, ratings, or the
+   book, and rounds without the checkbox render exactly as
+   before. DIRECTIONS "Everything else" gained the SKINS
+   paragraph in the same ship, per house rule.
    v5.3 (Dec 29, 2026): NAMES BY NUMBER (Dan's design, settled
    that evening after the Joe Logan rename wedged the sync guard).
    A player's name used to be his identity everywhere — the book,
@@ -905,7 +931,7 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v5.3";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v5.4";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
@@ -1127,6 +1153,7 @@ var DIR_SECTIONS = [
     "<p>Photograph the paper cards, always. If the app and the paper ever disagree, the paper wins and the app gets fixed.</p>" },
   { key: "else", q: "Everything else — flights, guests, photos, texts", title: "Everything else", html:
     "<p><b>FLIGHTS:</b> the checkbox in NEW ROUND setup splits the sheet's places into Flight A and Flight B by average. Groups and carts never change — scoring only.</p>" +
+    "<p><b>SKINS:</b> Rick's side bet, separate from points. The SKINS checkbox in NEW ROUND setup turns it on: low gross on a hole takes the skin, kept for every player and shown for each group and for all. CARRYOVER (indented under SKINS) makes a tied hole carry its skin to the next hole; off, a tied hole is halved. Skins never change points or ratings.</p>" +
     "<p><b>A GUEST:</b> in setup, type his name and tap <b>ADD AS GUEST</b>. He plays for points with no rating, shows under “Also played,” and is not ranked. A newcomer joining the book: <b>ADD TO THE BOOK</b> — his first rated round starts his rating.</p>" +
     "<p><b>PHOTO READ:</b> photograph a paper card from the round board and the app reads the scores in. Check every flagged number against the paper before you confirm — the read is a helper, the paper is the truth.</p>" +
     "<p><b>TEXT THIS GROUP:</b> on a finished sheet, opens a text to the men who played that round, results typed in. Their numbers live under <b>GROUP NUMBERS</b> on the home page, on this phone only. Attach the sheet picture in Messages by hand.</p>" +
@@ -1433,6 +1460,8 @@ function textGroupBody(r){
   } else {
     rows.forEach(function(fr, i){ lines.push(line(fr, i + 1)); });
   }
+  var skl = skinsTextLines(r);
+  if (skl.length) lines.push.apply(lines, skl);
   return lines.join("\n");
 }
 function textGroupPlan(r){
@@ -1720,9 +1749,11 @@ function courseOptionsHTML(){
   return html;
 }
 function startSetup(){
-  setup = { order: [], guest: {}, inbook: {}, cartOf: {}, liveCart: 0, sel: 1, groups: 2, avg: {}, flights: false, keeperOf: {}, startHole: 1 };
+  setup = { order: [], guest: {}, inbook: {}, cartOf: {}, liveCart: 0, sel: 1, groups: 2, avg: {}, flights: false, skins: false, carryover: false, keeperOf: {}, startHole: 1 };
   document.getElementById("setDate").value = todayStr();
   document.getElementById("setFlights").checked = false;
+  document.getElementById("setSkins").checked = false;
+  document.getElementById("setCarryover").checked = false;
   document.getElementById("setStartHole").value = "1";
   var sel = document.getElementById("setCourse");
   sel.innerHTML = courseOptionsHTML();
@@ -1959,7 +1990,7 @@ function startRound(){
   S.current = { id: "r" + Date.now(), date: document.getElementById("setDate").value || todayStr(),
     courseKey: ck, courseName: COURSES[ck].n,
     nines: [ { key: ns[0].key, name: ns[0].name, pars: ns[0].pars.slice() }, { key: ns[1].key, name: ns[1].name, pars: ns[1].pars.slice() } ],
-    carts: carts, liveCart: liveIdx, startRatings: startRatings, startAvg: startAvg, flights: !!setup.flights, startHole: startHoleVal, keepers: keepers, applied: false, preBook: null, postBook: null };
+    carts: carts, liveCart: liveIdx, startRatings: startRatings, startAvg: startAvg, flights: !!setup.flights, skins: !!setup.skins, carryover: !!setup.carryover, startHole: startHoleVal, keepers: keepers, applied: false, preBook: null, postBook: null };
   save();
   openBoard();
 }
@@ -2504,7 +2535,7 @@ function finishImport(){
 
 /* The confirm grid: two nine tables, pars on top, points dots under each score. */
 function gridHTML(r, players, editable){
-  var pars = roundPars(r), html = "";
+  var pars = roundPars(r), html = "", skG = skinsFor(r);
   [0, 9].forEach(function(off){
     var nine = r.nines[off === 0 ? 0 : 1];
     html += '<table class="grid"><tr><th style="text-align:left;padding-left:7px;">' + esc(nine.name).toUpperCase() + "</th>";
@@ -2528,6 +2559,10 @@ function gridHTML(r, players, editable){
       }
       html += '<td class="tt">' + g9 + '</td><td class="tt">' + p9 + "</td></tr>";
     });
+    if (skG) {
+      html += skinRowHTML(r, "Skin · All", skG.all, off);
+      if (skG.groups.length > 1) skG.groups.forEach(function(g, gi){ html += skinRowHTML(r, "Skin · G" + (gi + 1), g, off); });
+    }
     html += "</table>";
   });
   return html;
@@ -2697,7 +2732,8 @@ function drawSheet(r){
   var W = 1000, M = 28, nameW = 168, holeW = 62, totW = 74, ptsW = 62;
   var tableW = nameW + holeW * 9 + totW + ptsW;
   var rowH = 34;
-  var H = 118 + (players.length + 2) * rowH + 16 + (players.length + 2) * rowH + 30 + (st.length + 1) * 36 + 34 + (brows.length + 1) * 32 + 52 + (flightMap(r) ? 96 : 0);
+  var skExtra = skinsFor(r) ? 44 + 32 * (1 + (r.carts && r.carts.length > 1 ? r.carts.length : 0)) : 0;
+  var H = 118 + (players.length + 2) * rowH + 16 + (players.length + 2) * rowH + 30 + (st.length + 1) * 36 + 34 + (brows.length + 1) * 32 + 52 + (flightMap(r) ? 96 : 0) + skExtra;
   var cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   var x = cv.getContext("2d");
   x.fillStyle = "#ffffff"; x.fillRect(0, 0, W, H);
@@ -2785,6 +2821,20 @@ function drawSheet(r){
     x.fillText(fmt(bw.avg) + "  (" + bw.rounds + " rds)", M + tableW, y + 22);
     x.textAlign = "left"; y += 32;
   });
+  var skC = skinsFor(r);
+  if (skC) {
+    y += 6;
+    x.fillStyle = "#14532d"; x.font = "800 21px -apple-system, Arial, sans-serif"; x.textAlign = "left";
+    x.fillText("Skins" + (r.carryover ? " — with carryovers" : ""), M, y + 6); y += 32;
+    x.font = "500 17px -apple-system, Arial, sans-serif"; x.fillStyle = "#1c2420";
+    function skLine(label, c){
+      var ids = Object.keys(c.totals); if (!ids.length) return;
+      ids.sort(function(a, b){ return (c.totals[b] - c.totals[a]) || nm(a).localeCompare(nm(b)); });
+      x.fillText(label + ": " + ids.map(function(id){ return skinTag(id) + " " + c.totals[id]; }).join(" · ") + (c.unclaimed ? " (" + c.unclaimed + " unclaimed)" : ""), M + 8, y + 22); y += 32;
+    }
+    skLine("All", skC.all);
+    if (skC.groups.length > 1) skC.groups.forEach(function(g, i){ skLine("Group " + (i + 1), g); });
+  }
   y += 18;
   x.fillStyle = "#77837a"; x.font = "500 14px -apple-system, Arial, sans-serif";
   x.fillText("Points: eagle 4 · birdie 3 · par 2 · bogey 1 · double or worse 0 — gross only. Book started from Rick's book (Nov 14, 2026).", M, y + 14);
@@ -3451,6 +3501,73 @@ function simulateGroupPacket(){
 /* ---------- Finals (v3.0): places with average before -> after ---------- */
 /* ---------- FLIGHTS (v3.2, Dan's checkbox design) ---------- */
 function setupFlightsToggle(on){ if (typeof setup !== "undefined" && setup) setup.flights = !!on; }
+function setupSkinsToggle(on){ if (typeof setup !== "undefined" && setup) setup.skins = !!on; }
+function setupCarryoverToggle(on){ if (typeof setup !== "undefined" && setup) setup.carryover = !!on; }
+/* SKINS (v5.4, Rick's ask via Dan): a side bet wholly apart from
+   the points game — low gross on a hole takes the skin. Kept for
+   ALL players and shown two ways: each group against itself, and
+   the whole field ("All"). CARRYOVER makes a tied hole carry its
+   skin to the next hole, in each contest separately and in play
+   order (a back-nine start carries 10..18,1..9); without it a
+   tied hole is halved and worth nothing. A man who NPs a hole
+   can't take its skin. Pure function of the round's own scores —
+   nothing is stored in the book. */
+function skinsFor(r){
+  if (!r || !r.skins) return null;
+  function contest(members){
+    var per = {}, totals = {}, pot = 1;
+    playOrder(startIdxOf(r)).forEach(function(h){
+      var best = null, winId = null, tie = false;
+      members.forEach(function(pl){
+        if (pl.np[h] || pl.scores[h] == null) return;
+        if (best === null || pl.scores[h] < best) { best = pl.scores[h]; winId = pl.id; tie = false; }
+        else if (pl.scores[h] === best) tie = true;
+      });
+      if (winId && !tie) { per[h] = { id: winId, n: r.carryover ? pot : 1 }; totals[winId] = (totals[winId] || 0) + per[h].n; pot = 1; }
+      else { per[h] = null; if (r.carryover) pot++; }
+    });
+    return { per: per, totals: totals, unclaimed: r.carryover ? pot - 1 : 0 };
+  }
+  return { all: contest(allPlayers(r)), groups: (r.carts || []).map(function(ct){ return contest(ct.players); }) };
+}
+function skinTag(id){
+  var n = nm(id), m = n.match(/\(([^)]+)\)\s*$/);
+  return m ? m[1] : n;
+}
+function skinRowHTML(r, label, contest, off){
+  var html = '<tr><td class="nm" style="color:#7a857d;font-weight:600;">' + label + '</td>';
+  for (var h = 0; h < 9; h++) {
+    var per = contest.per[off + h];
+    html += '<td class="cell">' + (per ? esc(skinTag(per.id)) + '<span class="pts">' + (per.n > 1 ? "×" + per.n : "") + '</span>' : (r.carryover ? "→" : "–")) + '</td>';
+  }
+  return html + '<td class="tt">—</td><td class="tt">—</td></tr>';
+}
+function skinsTextLines(r){
+  var sk = skinsFor(r); if (!sk) return [];
+  function fmtC(c){
+    var ids = Object.keys(c.totals); if (!ids.length) return null;
+    ids.sort(function(a, b){ return (c.totals[b] - c.totals[a]) || nm(a).localeCompare(nm(b)); });
+    return ids.map(function(id){ return nm(id) + " " + c.totals[id]; }).join(" · ") + (c.unclaimed ? " (" + c.unclaimed + " unclaimed)" : "");
+  }
+  var out = [], a = fmtC(sk.all);
+  if (a) out.push("Skins — all: " + a);
+  if (sk.groups.length > 1) sk.groups.forEach(function(g, i){ var s = fmtC(g); if (s) out.push("Skins — group " + (i + 1) + ": " + s); });
+  return out;
+}
+function skinsHTML(r){
+  var sk = skinsFor(r); if (!sk) return "";
+  function line(label, c){
+    var ids = Object.keys(c.totals); if (!ids.length) return "";
+    ids.sort(function(a, b){ return (c.totals[b] - c.totals[a]) || nm(a).localeCompare(nm(b)); });
+    return '<p style="font-size:15px;margin:2px 0;"><b>' + label + ':</b> ' + ids.map(function(id){ return esc(nm(id)) + " " + c.totals[id]; }).join(" · ")
+      + (c.unclaimed ? ' <span style="color:#77837a;">(' + c.unclaimed + ' unclaimed)</span>' : "") + '</p>';
+  }
+  var html = '<h2 style="font-size:19px;margin:16px 0 6px;">🏌️ Skins' + (r.carryover ? ' — with carryovers' : '') + '</h2>';
+  html += line("All players", sk.all);
+  if (sk.groups.length > 1) sk.groups.forEach(function(g, i){ html += line("Group " + (i + 1), g); });
+  html += '<p style="font-size:13px;color:#5b665e;margin-top:6px;">Low gross on the hole takes the skin' + (r.carryover ? '; a tied hole carries to the next.' : '; a tied hole is halved — no skin.') + ' The Skin rows on the grid show who took each hole. Skins never touch points or ratings.</p>';
+  return html;
+}
 /* A pure function of the round's own snapshots, so the Finals, the
    sheet image, and every re-render agree. Rated players only (a
    startRatings entry — the same basis the places use); guests and
@@ -3503,6 +3620,7 @@ function finalsHTML(r){
     finalsRows(r).forEach(function(fr){ html += fRow(fr, fr.x.place); });
     html += "</table>";
     html += '<p style="font-size:13px;color:#5b665e;margin-top:8px;">Places are by +/− vs the average each man carried in. Change is what today did to his average.</p>';
+    html += skinsHTML(r);
     return html;
   }
   var rows = finalsRows(r);
@@ -3521,6 +3639,7 @@ function finalsHTML(r){
     html += "</table>";
   }
   html += '<p style="font-size:13px;color:#5b665e;margin-top:8px;">Places are by +/− vs the average each man carried in, inside each flight. Flights were set by that same average — top half A, bottom half B.</p>';
+  html += skinsHTML(r);
   return html;
 }
 
