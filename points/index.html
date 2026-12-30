@@ -190,7 +190,7 @@
   <button class="btn btn-dark" onclick="openKeeper()">🎯&nbsp; KEEP A GROUP<span class="small">Score one group on this phone — no book here, just the group, checked against paper, with a merge code at the finish</span></button>
   <button class="btn btn-dark" id="dirBtn" onclick="openDirections()">❓&nbsp; DIRECTIONS<span class="small">How everything works, one job at a time</span></button>
   <button class="btn btn-dark" id="voiceBtn" onclick="toggleVoice()">🔊&nbsp; VOICE: ON<span class="small">The app calls out each finished hole — and speaks up if a hole is forgotten. Tap to turn voice off</span></button>
-  <button class="btn btn-dark" onclick="openNames()">✏️&nbsp; EDIT NAMES<span class="small">Fix a name everywhere it appears, or take a player out of the book</span></button>
+  <button class="btn btn-dark" onclick="openNames()">✏️&nbsp; EDIT NAMES<span class="small">Change how a name is spelled, or take a player out of the book</span></button>
   <button class="btn btn-dark" onclick="openPhones()">📱&nbsp; GROUP NUMBERS<span class="small">Mobile numbers for texting a finished round to the group — kept on this phone only, never in the book</span></button>
   <button class="btn btn-amber" id="undoBtn" style="display:none;" onclick="undoLast()">↩&nbsp; UNDO LAST ROUND'S RATINGS<span class="small">Puts the book back exactly as it was before that round</span></button>
   <div class="card">
@@ -836,6 +836,30 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    (tap in / tap out, the quiet note and auto-hop at 4).
    DIRECTIONS "Starting a round" updated in the same ship, per
    house rule.
+   v5.3 (Dec 29, 2026): NAMES BY NUMBER (Dan's design, settled
+   that evening after the Joe Logan rename wedged the sync guard).
+   A player's name used to be his identity everywhere — the book,
+   every cart, every snapshot — so EDIT NAMES had to sweep it all,
+   and a rename on one phone made shared rounds "differ" on every
+   other phone and UPDATE THE BOOK refused. Now every player has
+   a permanent background id and his name lives in ONE place: the
+   roster (book.roster: id -> {name, u}). Rounds, carts, snapshots
+   and the ratings map all key by id; every screen resolves the
+   name through nm(). A rename is one roster line with a fresh u
+   stamp; planSync merges rosters line by line (newer u wins, ties
+   to the cloud), so a name change rides the next update both ways
+   and can never clash a round again. Removal is a roster flag
+   (off) — he leaves the ratings list and picker, his history and
+   the book's math stay exact, and the flag travels like a rename.
+   Phone numbers re-key to ids at conversion, so a rename no
+   longer orphans a man's number. The book converts itself on
+   first open: ids are assigned deterministically (book order,
+   then rounds oldest -> newest), so every phone converting the
+   same book lands on the identical assignment. Book version 2;
+   RESTORE refuses pre-v5.3 packets with a plain message. Keeper
+   mode is unchanged — a kept group still travels by name in its
+   packet and resolves to ids at import. DIRECTIONS "Everything
+   else" EDIT NAMES line updated in the same ship, per house rule.
    v5.2 (Dec 24, 2026): PICKER SORT (Dan's design, discussed
    and settled that morning, label wording his pick). The Who's
    playing? list is no longer ranked by all-time rounds: the
@@ -881,12 +905,12 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v5.2";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v5.3";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
 
-var S = null;            // the whole book: {version, players{name:{total,rounds}}, rounds[], current, lastAppliedId}
+var S = null;            // the whole book (v5.3): {version:2, roster{id:{name,u,guest?,off?}}, players{id:{total,rounds}}, rounds[], current, lastAppliedId}
 var curCart = 0;         // cart index open in v-cart
 var padT = null;         // keypad target {pi, hole}
 var sheetRound = null;   // round shown in v-sheet
@@ -898,6 +922,85 @@ function fmt(x){ return (Math.round(x * 100) / 100).toFixed(2); }
 function sumA(a){ var t = 0; for (var i = 0; i < a.length; i++) t += (a[i] || 0); return t; }
 function dots(n){ var s = ""; for (var i = 0; i < n; i++) s += "•"; return s; }
 function clone(o){ return JSON.parse(JSON.stringify(o)); }
+/* ---------- v5.3: the roster — names live in ONE place ----------
+   Every player has a permanent background id ("p1", "p2", ... assigned
+   at conversion; "p<timestamp>-<n>" for men added later). Rounds, carts
+   and snapshots store the id; the name lives only in S.roster[id].name.
+   A rename edits that one line (and stamps u = when), so it can ride
+   the book to other phones on their next update without ever touching
+   a round — the sync guard has nothing to fire on. Players only ever
+   see names: every display goes through nm(). */
+function nm(id){ var r = S && S.roster, e = id && r && r[id]; return e ? e.name : (id == null ? "" : String(id)); }
+function pid(name){ if (!S || !S.roster) return null; for (var id in S.roster) if (S.roster[id].name === name) return id; return null; }
+var mintSeq = 0;
+function mintPlayer(name, guest){
+  var id = "p" + Date.now() + "-" + (++mintSeq);
+  S.roster[id] = { name: name, u: Date.now() };
+  if (guest) S.roster[id].guest = true;
+  return id;
+}
+/* The deterministic v1 -> v2 conversion. Ids are handed out in a fixed
+   order — the players map as stored, then rounds oldest -> newest
+   (preBook keys, cart players, startRatings/startAvg keys, postBook
+   keys), then the round in progress — so every phone converting the
+   same book produces the identical assignment and still matches the
+   cloud afterwards. Pure: takes a book, returns the converted book. */
+function convertBook(b){
+  if (!b || b.version === 2) return b;
+  var roster = {}, byName = {}, n = 0, guestSeen = {};
+  function idFor(name){
+    if (name == null) return null;
+    if (byName[name]) return byName[name];
+    var id = "p" + (++n);
+    byName[name] = id;
+    roster[id] = { name: name, u: 0 };
+    return id;
+  }
+  Object.keys(b.players || {}).forEach(idFor);
+  function scanRound(r){
+    if (!r) return;
+    if (r.preBook) Object.keys(r.preBook).forEach(idFor);
+    (r.carts || []).forEach(function(ct){ (ct.players || []).forEach(function(pl){ if (pl.guest) guestSeen[pl.name] = 1; idFor(pl.name); }); });
+    if (r.startRatings) Object.keys(r.startRatings).forEach(idFor);
+    if (r.startAvg) Object.keys(r.startAvg).forEach(idFor);
+    if (r.postBook) Object.keys(r.postBook).forEach(idFor);
+  }
+  ((b.rounds || []).slice().reverse()).forEach(scanRound);
+  scanRound(b.current);
+  function rekey(obj){ if (!obj) return obj; var out = {}; Object.keys(obj).forEach(function(k){ out[byName[k]] = obj[k]; }); return out; }
+  function convRound(r){
+    if (!r) return;
+    (r.carts || []).forEach(function(ct){ (ct.players || []).forEach(function(pl){ pl.id = byName[pl.name]; delete pl.name; }); });
+    if (r.startRatings) r.startRatings = rekey(r.startRatings);
+    if (r.startAvg) r.startAvg = rekey(r.startAvg);
+    if (r.preBook) r.preBook = rekey(r.preBook);
+    if (r.postBook) r.postBook = rekey(r.postBook);
+  }
+  Object.keys(roster).forEach(function(id){ if (guestSeen[roster[id].name] && !(b.players || {})[roster[id].name]) roster[id].guest = true; });
+  b.players = rekey(b.players || {});
+  (b.rounds || []).forEach(convRound);
+  convRound(b.current);
+  b.roster = roster;
+  b.version = 2;
+  return b;
+}
+function ensureConverted(){ if (S && S.version !== 2) { convertBook(S); convertPhones(); } }
+/* Phone numbers were keyed by name; re-key them to ids once, at the
+   same moment the book converts, so a rename never orphans a number.
+   A stored name with no roster line (a guest's number) gets a guest
+   roster line of its own. */
+function convertPhones(){
+  if (!LS || !S || !S.roster) return;
+  var ph = loadPhones(), keys = Object.keys(ph);
+  if (!keys.length) return;
+  var out = {}, changed = false;
+  keys.forEach(function(k){
+    if (S.roster[k]) { out[k] = ph[k]; return; }
+    var id = pid(k) || mintPlayer(k, true);
+    out[id] = ph[k]; changed = true;
+  });
+  if (changed) savePhones(out);
+}
 function todayStr(){ var d = new Date(); function p(n){ return (n < 10 ? "0" : "") + n; } return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
 function prettyDate(iso){ var p = String(iso || "").split("-"); if (p.length !== 3) return iso || ""; var M = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]; return M[(+p[1]) - 1] + " " + (+p[2]) + ", " + p[0]; }
 function ord(n){ return n + (n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"); }
@@ -930,9 +1033,9 @@ function allPlayers(r){ var out = []; r.carts.forEach(function(c){ c.players.for
 function standings(r){
   var pars = roundPars(r);
   var list = allPlayers(r).map(function(pl){
-    var start = r.startRatings[pl.name];   // {total,rounds} | null
+    var start = r.startRatings[pl.id];   // {total,rounds} | null
     var pts = pPoints(pl, pars);
-    return { name: pl.name, guest: !!pl.guest, gross: pGross(pl), points: pts,
+    return { id: pl.id, name: nm(pl.id), guest: !!pl.guest, gross: pGross(pl), points: pts,
              startAvg: start ? avgOf(start) : null,
              vs: start ? pts - avgOf(start) : null,
              complete: pComplete(pl), np: pNP(pl), place: null, gplace: null };
@@ -972,8 +1075,8 @@ function save(){
    arrive in any order, so every door a book enters by sorts them back. */
 function sortRounds(){ if (S && S.rounds) S.rounds.sort(function(a, b){ return a.date < b.date ? 1 : (a.date > b.date ? -1 : 0); }); }
 function load(){
-  if (LS) { try { var raw = LS.getItem(LSKEY); if (raw) { var o = JSON.parse(raw); if (o && o.players && o.rounds) { S = o; sortRounds(); return; } } } catch (e) {} }
-  S = seedState(); save();
+  if (LS) { try { var raw = LS.getItem(LSKEY); if (raw) { var o = JSON.parse(raw); if (o && o.players && o.rounds) { S = o; sortRounds(); ensureConverted(); save(); return; } } } catch (e) {} }
+  S = seedState(); ensureConverted(); save();
 }
 
 /* ---------- DIRECTIONS (v4.6) ----------
@@ -1028,7 +1131,7 @@ var DIR_SECTIONS = [
     "<p><b>PHOTO READ:</b> photograph a paper card from the round board and the app reads the scores in. Check every flagged number against the paper before you confirm — the read is a helper, the paper is the truth.</p>" +
     "<p><b>TEXT THIS GROUP:</b> on a finished sheet, opens a text to the men who played that round, results typed in. Their numbers live under <b>GROUP NUMBERS</b> on the home page, on this phone only. Attach the sheet picture in Messages by hand.</p>" +
     "<p><b>BACKUP / RESTORE:</b> the packet is the spare tire. <b>UPDATE THE BOOK</b> is the everyday way the book stays shared.</p>" +
-    "<p><b>EDIT NAMES:</b> fixes a name everywhere it appears, or takes a player out of the book.</p>" }
+    "<p><b>EDIT NAMES:</b> changes how a man's name is spelled — in the book and on every sheet — or takes a player out of the book. A name change rides to the other phones the next time the book updates; it never touches a score.</p>" }
 ];
 function openDirections(){
   var h = "";
@@ -1071,7 +1174,7 @@ function enterPractice(){
   PRACTICE = true;
   var p = null;
   if (LS) { try { var raw = LS.getItem(LSPKEY); if (raw) { var o = JSON.parse(raw); if (o && o.players && o.rounds) p = o; } } catch (e) {} }
-  S = p || clone(realS); sortRounds();
+  S = p || clone(realS); sortRounds(); ensureConverted();
   save();
   renderHome();
   show("v-home");
@@ -1089,7 +1192,8 @@ function goHome(){ renderHome(); show("v-home"); }
 
 /* ---------- HOME / THE BOOK ---------- */
 function bookRows(book){
-  return Object.keys(book).map(function(nm){ return { name: nm, total: book[nm].total, rounds: book[nm].rounds, avg: avgOf(book[nm]) }; })
+  return Object.keys(book).filter(function(id){ var r = S.roster && S.roster[id]; return !(r && r.off); })
+    .map(function(id){ return { id: id, name: nm(id), total: book[id].total, rounds: book[id].rounds, avg: avgOf(book[id]) }; })
     .sort(function(a, b){ return a.avg - b.avg; });
 }
 function bookNoteText(){
@@ -1148,66 +1252,71 @@ function undoLast(){
 }
 
 /* ---------- EDIT NAMES (v2.6) ---------- */
-var namesEdit = null;    // name currently being renamed, or null
-var namesShown = [];     // sorted names as rendered (index-based buttons — names can hold apostrophes)
+var namesEdit = null;    // v5.3: the ID of the player being renamed, or null
+var namesShown = [];     // v5.3: player ids as rendered (index-based buttons — names can hold apostrophes)
 function openNames(){ namesEdit = null; renderNames(); show("v-names"); }
 function renderNames(){
   var box = document.getElementById("nameEditBox");
   if (namesEdit && S.players[namesEdit]) {
-    box.innerHTML = '<div class="banner" style="display:block;">Renaming <b>' + esc(namesEdit) + '</b>' +
-      '<input type="text" id="nameNew" value="' + esc(namesEdit) + '" style="margin:10px 0;">' +
+    box.innerHTML = '<div class="banner" style="display:block;">Renaming <b>' + esc(nm(namesEdit)) + '</b>' +
+      '<input type="text" id="nameNew" value="' + esc(nm(namesEdit)) + '" style="margin:10px 0;">' +
       '<div class="rowflex"><button class="btn btn-green" onclick="saveRename()">SAVE THE NEW NAME</button>' +
       '<button class="btn btn-ghost" onclick="cancelRename()">Cancel</button></div>' +
-      '<p class="cap">The new name replaces the old one in the book and on every past round\'s sheet in the app. Scores don\'t change.</p></div>';
+      '<p class="cap">The new name shows in the book and on every past round\'s sheet in the app, and it travels to the other phones when the book next updates. Scores don\'t change.</p></div>';
   } else box.innerHTML = "";
-  namesShown = Object.keys(S.players).sort();
-  document.getElementById("namesList").innerHTML = namesShown.map(function(nm, i){
-    var p = S.players[nm];
+  namesShown = Object.keys(S.players).filter(function(id){ var r = S.roster[id]; return !(r && r.off); })
+    .sort(function(a, b){ return nm(a) < nm(b) ? -1 : nm(a) > nm(b) ? 1 : 0; });
+  document.getElementById("namesList").innerHTML = namesShown.map(function(id, i){
+    var p = S.players[id];
     return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #e3e8e4;">' +
-      '<span><b>' + esc(nm) + '</b> <span class="cap">' + p.rounds + (p.rounds === 1 ? " round" : " rounds") + '</span></span>' +
+      '<span><b>' + esc(nm(id)) + '</b> <span class="cap">' + p.rounds + (p.rounds === 1 ? " round" : " rounds") + '</span></span>' +
       '<span><button class="chip" onclick="startRenameIdx(' + i + ')">Rename</button><button class="chip" onclick="removeNameIdx(' + i + ')">Remove</button></span></div>';
   }).join("");
 }
 function startRenameIdx(i){ startRename(namesShown[i]); }
 function removeNameIdx(i){ removeName(namesShown[i]); }
-function startRename(nm){ namesEdit = nm; renderNames(); var inp = document.getElementById("nameNew"); if (inp) { inp.focus(); inp.select(); } }
+function startRename(id){ namesEdit = id; renderNames(); var inp = document.getElementById("nameNew"); if (inp) { inp.focus(); inp.select(); } }
 function cancelRename(){ namesEdit = null; renderNames(); }
 function saveRename(){
   var inp = document.getElementById("nameNew"); if (!inp || !namesEdit) return;
-  var nn = inp.value.trim().replace(/\s+/g, " "), old = namesEdit;
+  var nn = inp.value.trim().replace(/\s+/g, " "), old = namesEdit, oldName = nm(old);
   if (!nn) { window.alert("The name can't be blank."); return; }
-  if (nn === old) { cancelRename(); return; }
-  if (S.players[nn]) { window.alert("“" + nn + "” is already in the book — pick a different name."); return; }
-  if (!window.confirm("Rename " + old + " to " + nn + "?\n\nThe name changes in the book and on every past round's sheet in the app. Scores don't change.")) return;
+  if (nn === oldName) { cancelRename(); return; }
+  var other = pid(nn);
+  if (other && other !== old) { window.alert("“" + nn + "” is already in the book — pick a different name."); return; }
+  if (!window.confirm("Rename " + oldName + " to " + nn + "?\n\nThe name changes in the book and on every past round's sheet in the app, and travels to the other phones when the book next updates. Scores don't change.")) return;
   doRename(old, nn);
   namesEdit = null;
   save(); renderNames(); renderHome();
 }
-function sweepBookKeys(obj, old, nn){ if (obj && obj[old] !== undefined) { obj[nn] = obj[old]; delete obj[old]; } }
-function sweepRoundNames(r, old, nn){
-  r.carts.forEach(function(ct){ ct.players.forEach(function(pl){ if (pl.name === old && !pl.guest) pl.name = nn; }); });
-  if (r.startRatings && r.startRatings[old]) { r.startRatings[nn] = r.startRatings[old]; delete r.startRatings[old]; }
-  sweepBookKeys(r.preBook, old, nn);
-  sweepBookKeys(r.postBook, old, nn);
-}
-function doRename(old, nn){
-  S.players[nn] = S.players[old]; delete S.players[old];
-  var phx = loadPhones();
-  if (phx[old] !== undefined) { phx[nn] = phx[old]; delete phx[old]; savePhones(phx); }
-  S.rounds.forEach(function(r){ sweepRoundNames(r, old, nn); });
-  if (S.current) sweepRoundNames(S.current, old, nn);
+/* v5.3: a rename is ONE roster line. No round, snapshot, or total is
+   touched — that is the whole point of the names-by-number build. The
+   u stamp is what lets the change win its line when books next meet. */
+function doRename(id, nn){
+  if (!S.roster[id]) return false;
+  S.roster[id].name = nn;
+  S.roster[id].u = Date.now();
   return true;
 }
-function removeName(nm){
-  if (!S.players[nm]) return false;
-  if (S.current && allPlayers(S.current).some(function(pl){ return pl.name === nm && !pl.guest; })) {
-    window.alert(nm + " is in the round in progress — finish that round or throw it away first.");
+/* v5.3: removal is a roster flag, not a deletion. His ratings entry
+   stays in the book's math (history and UNDO snapshots stay exact),
+   but he leaves the ratings list, the picker, and this screen — and
+   the flag rides the book to the other phones like a rename does.
+   If he is ever added to the book again under the same name, the
+   flag clears and his rating starts fresh, exactly as a removal
+   followed by a re-add behaves today. */
+function removeName(id){
+  if (!S.players[id]) return false;
+  var name = nm(id);
+  if (S.current && allPlayers(S.current).some(function(pl){ return pl.id === id && !pl.guest; })) {
+    window.alert(name + " is in the round in progress — finish that round or throw it away first.");
     return false;
   }
-  var p = S.players[nm];
-  if (!window.confirm("Remove " + nm + " from the book?\n\nThe name leaves the ratings and the pick list. The " + p.rounds + (p.rounds === 1 ? " round" : " rounds") + " already played stay on their sheets.")) return false;
-  delete S.players[nm];
-  if (namesEdit === nm) namesEdit = null;
+  var p = S.players[id];
+  if (!window.confirm("Remove " + name + " from the book?\n\nThe name leaves the ratings and the pick list. The " + p.rounds + (p.rounds === 1 ? " round" : " rounds") + " already played stay on their sheets.")) return false;
+  S.roster[id].off = true;
+  S.roster[id].u = Date.now();
+  if (namesEdit === id) namesEdit = null;
   save(); renderNames(); renderHome();
   return true;
 }
@@ -1237,6 +1346,7 @@ function backupState(){
    web app attach the sheet image, so the picture goes in by hand. */
 var PHONES_LSKEY = "pointscard.phones";
 var OWNER_NAME = "Danny Vaughan (DV)";   // the phone owner's book name — the sender, never a recipient
+function ownerId(){ return pid(OWNER_NAME); }
 function loadPhones(){
   if (!LS) return {};
   try { var o = JSON.parse(LS.getItem(PHONES_LSKEY) || "null"); if (o && typeof o === "object" && !Array.isArray(o)) return o; } catch (e) {}
@@ -1255,28 +1365,29 @@ var phonesShown = [];
 function openPhones(){ renderPhones(); show("v-phones"); }
 function phonesNames(){
   var ph = loadPhones(), seen = {}, out = [];
-  Object.keys(S.players).sort().forEach(function(nm){ seen[nm] = 1; out.push(nm); });
-  Object.keys(ph).sort().forEach(function(nm){ if (!seen[nm]) out.push(nm); });
+  Object.keys(S.players).filter(function(id){ var r = S.roster[id]; return !(r && r.off); })
+    .sort(function(a, b){ return nm(a) < nm(b) ? -1 : 1; }).forEach(function(id){ seen[id] = 1; out.push(id); });
+  Object.keys(ph).sort(function(a, b){ return nm(a) < nm(b) ? -1 : 1; }).forEach(function(id){ if (!seen[id]) out.push(id); });
   return out;
 }
 function renderPhones(){
   var ph = loadPhones();
   phonesShown = phonesNames();
   var msg = document.getElementById("phonesMsg"); if (msg) msg.textContent = "";
-  document.getElementById("phonesList").innerHTML = phonesShown.length ? phonesShown.map(function(nm, i){
+  document.getElementById("phonesList").innerHTML = phonesShown.length ? phonesShown.map(function(id, i){
     return '<div style="padding:8px 0;border-bottom:1px solid #e3e8e4;">' +
-      '<div><b>' + esc(nm) + '</b>' + (S.players[nm] ? "" : ' <span class="cap">not in the book</span>') + '</div>' +
-      '<div class="rowflex"><input type="tel" id="phoneInp' + i + '" value="' + esc(ph[nm] || "") + '" placeholder="Mobile number" style="flex:1;">' +
+      '<div><b>' + esc(nm(id)) + '</b>' + (S.players[id] ? "" : ' <span class="cap">not in the book</span>') + '</div>' +
+      '<div class="rowflex"><input type="tel" id="phoneInp' + i + '" value="' + esc(ph[id] || "") + '" placeholder="Mobile number" style="flex:1;">' +
       '<button class="chip" onclick="savePhoneIdx(' + i + ')">Save</button></div></div>';
   }).join("") : '<p class="cap">No names yet.</p>';
 }
 function savePhoneIdx(i){
-  var nm = phonesShown[i]; if (!nm) return;
+  var id = phonesShown[i]; if (!id) return;
   var inp = document.getElementById("phoneInp" + i); if (!inp) return;
   var ph = loadPhones(), v = inp.value.trim();
-  if (v) ph[nm] = v; else delete ph[nm];
+  if (v) ph[id] = v; else delete ph[id];
   savePhones(ph);
-  document.getElementById("phonesMsg").textContent = v ? ("Saved — " + nm) : ("Cleared — " + nm);
+  document.getElementById("phonesMsg").textContent = v ? ("Saved — " + nm(id)) : ("Cleared — " + nm(id));
 }
 function addGuestPhone(){
   var nmEl = document.getElementById("phoneGuestName"), numEl = document.getElementById("phoneGuestNum");
@@ -1284,7 +1395,7 @@ function addGuestPhone(){
   var nm = nmEl.value.trim().replace(/\s+/g, " "), num = numEl.value.trim();
   if (!nm || !num) { msg.textContent = "Type both the name and the number first."; return; }
   if (!phoneNumber(num)) { msg.textContent = "That number does not look complete — check it and try again."; return; }
-  var ph = loadPhones(); ph[nm] = num; savePhones(ph);
+  var ph = loadPhones(); ph[pid(nm) || mintPlayer(nm, true)] = num; savePhones(ph);
   nmEl.value = ""; numEl.value = "";
   renderPhones();
   document.getElementById("phonesMsg").textContent = "Saved — " + nm;
@@ -1297,7 +1408,7 @@ function textGroupBody(r){
     if (fr.after != null) return fr.after;
     var x = fr.x;
     if (!x.complete || x.guest) return null;
-    var st = r.startRatings[x.name];
+    var st = r.startRatings[x.id];
     return st ? (st.total + x.points) / (st.rounds + 1) : x.points;
   }
   function line(fr, n){
@@ -1312,12 +1423,12 @@ function textGroupBody(r){
   }
   if (fm) {
     ["A", "B"].forEach(function(f){
-      var inF = rows.filter(function(fr){ return fm[fr.x.name] === f; });
+      var inF = rows.filter(function(fr){ return fm[fr.x.id] === f; });
       if (!inF.length) return;
       lines.push("Flight " + f + ":");
       inF.forEach(function(fr, i){ lines.push(line(fr, i + 1)); });
     });
-    var noF = rows.filter(function(fr){ return !fm[fr.x.name]; });
+    var noF = rows.filter(function(fr){ return !fm[fr.x.id]; });
     if (noF.length) { lines.push("Also played:"); noF.forEach(function(fr, i){ lines.push(line(fr, i + 1)); }); }
   } else {
     rows.forEach(function(fr, i){ lines.push(line(fr, i + 1)); });
@@ -1325,14 +1436,14 @@ function textGroupBody(r){
   return lines.join("\n");
 }
 function textGroupPlan(r){
-  var ph = loadPhones(), included = [], missing = [], seen = {};
+  var ph = loadPhones(), included = [], missing = [], seen = {}, oid = ownerId();
   allPlayers(r).forEach(function(pl){
-    var nm = pl.name;
-    if (nm === OWNER_NAME || seen[nm]) return;
-    seen[nm] = 1;
-    var num = phoneNumber(ph[nm]);
-    if (num) included.push({ name: nm, number: num });
-    else missing.push(nm);
+    var name = nm(pl.id);
+    if (pl.id === oid || name === OWNER_NAME || seen[pl.id]) return;
+    seen[pl.id] = 1;
+    var num = phoneNumber(ph[pl.id]);
+    if (num) included.push({ name: name, number: num });
+    else missing.push(name);
   });
   var body = textGroupBody(r);
   var url = included.length ? "sms:/open?addresses=" + included.map(function(x){ return x.number; }).join(",") + "&body=" + encodeURIComponent(body) : null;
@@ -1398,10 +1509,25 @@ function playersEqual(a, b){
   if (ka.length !== kb.length) return false;
   return ka.every(function(k){ var x = a[k], y = b[k]; return !!y && x.total === y.total && x.rounds === y.rounds; });
 }
+/* v5.3: rosters merge line by line — the newer u stamp wins a line,
+   and a tie goes to the cloud (b). A rename or a removal is exactly
+   one roster line, so this is the whole names-by-number sync story:
+   merged == cloud means nothing to send; merged == local means
+   nothing to take. */
+function mergeRosters(a, b){
+  var out = {}, id;
+  a = a || {}; b = b || {};
+  for (id in a) out[id] = clone(a[id]);
+  for (id in b) if (!out[id] || (b[id].u || 0) >= (out[id].u || 0)) out[id] = clone(b[id]);
+  return out;
+}
+function rosterEq(a, b){ return JSON.stringify(a || {}) === JSON.stringify(b || {}); }
 /* Decide how this phone's book and the cloud book reconcile. Pure — no
    network, no globals — so the harness can drive it with synthetic books. */
 function planSync(local, cloud, baseIds){
-  if (!cloud) return { action: "push", added: [], mine: [], deleted: [], seed: true };
+  if (!cloud) return { action: "push", added: [], mine: [], deleted: [], seed: true, roster: local.roster || {}, rosterPush: false, rosterPull: false };
+  var merged = mergeRosters(local.roster, cloud.roster);
+  var rPush = !rosterEq(merged, cloud.roster), rPull = !rosterEq(merged, local.roster);
   var cloudById = {}, localById = {};
   (cloud.rounds || []).forEach(function(r){ cloudById[r.id] = r; });
   (local.rounds || []).forEach(function(r){ localById[r.id] = r; });
@@ -1411,30 +1537,35 @@ function planSync(local, cloud, baseIds){
   deleted.forEach(function(id){ delSet[id] = 1; });
   var added = (cloud.rounds || []).filter(function(r){ return !localById[r.id] && !delSet[r.id]; });
   var clash = (local.rounds || []).some(function(r){ return !!cloudById[r.id] && stripRoundJSON(r) !== stripRoundJSON(cloudById[r.id]); });
-  if (clash) return { action: "conflict", why: "round" };
+  if (clash) return { action: "conflict", why: "round", roster: merged, rosterPush: rPush, rosterPull: rPull };
   if (!mine.length && !added.length && !deleted.length) {
-    return playersEqual(local.players, cloud.players) ? { action: "adopt" } : { action: "conflict", why: "book" };
+    if (!playersEqual(local.players, cloud.players)) return { action: "conflict", why: "book", roster: merged, rosterPush: rPush, rosterPull: rPull };
+    if (rPush) return { action: "push", mine: [], deleted: [], roster: merged, rosterPush: true, rosterPull: rPull };
+    return { action: "adopt", roster: merged, rosterPush: false, rosterPull: rPull };
   }
   if (deleted.length && !(deleted.length === 1 && cloud.lastAppliedId === deleted[0])) {
-    return { action: "conflict", why: "delete" };
+    return { action: "conflict", why: "delete", roster: merged, rosterPush: rPush, rosterPull: rPull };
   }
-  if (added.length && (mine.length || deleted.length)) return { action: "rebase", added: added, mine: mine, deleted: deleted };
-  if (added.length) return { action: "pull", added: added };
-  return { action: "push", mine: mine, deleted: deleted };
+  if (added.length && (mine.length || deleted.length)) return { action: "rebase", added: added, mine: mine, deleted: deleted, roster: merged, rosterPush: rPush, rosterPull: rPull };
+  if (added.length) {
+    if (rPush) return { action: "rebase", added: added, mine: [], deleted: [], roster: merged, rosterPush: true, rosterPull: rPull };
+    return { action: "pull", added: added, roster: merged, rosterPush: false, rosterPull: rPull };
+  }
+  return { action: "push", mine: mine, deleted: deleted, roster: merged, rosterPush: rPush, rosterPull: rPull };
 }
 /* Apply one archived round onto a players map, restamping the round's
    before/after snapshots — doApply's math, aimed at any book. */
 function applyToBook(players, r){
   var out = clone(players);
   r.startRatings = {};
-  allPlayers(r).forEach(function(pl){ if (!pl.guest && out[pl.name]) r.startRatings[pl.name] = clone(out[pl.name]); });
+  allPlayers(r).forEach(function(pl){ if (!pl.guest && out[pl.id]) r.startRatings[pl.id] = clone(out[pl.id]); });
   r.startAvg = {};
   Object.keys(r.startRatings).forEach(function(n){ r.startAvg[n] = avgOf(r.startRatings[n]); });
   r.preBook = clone(players);
   standings(r).forEach(function(x){
     if (x.guest || !x.complete) return;
-    var e = out[x.name];
-    out[x.name] = e ? updatedEntry(e, x.points) : { total: x.points, rounds: 1 };
+    var e = out[x.id];
+    out[x.id] = e ? updatedEntry(e, x.points) : { total: x.points, rounds: 1 };
   });
   r.postBook = clone(out);
   return out;
@@ -1470,6 +1601,7 @@ function graftPhotos(incoming, local){
   });
 }
 function adoptBook(book){
+  book = convertBook(book);
   var keepCurrent = S.current;
   graftPhotos(book, S);
   S = book; S.current = keepCurrent;
@@ -1497,6 +1629,7 @@ function updateBook(){
     var plan = planSync(local, cloud, st.baseIds);
     var names = function(list){ return (list || []).map(function(r){ return r.courseName; }).join(", "); };
     if (plan.action === "adopt") {
+      if (plan.rosterPull && plan.roster) { S.roster = plan.roster; save(); }
       saveSyncState({ baseRev: res.rev, baseIds: roundIds(cloud), lastAt: Date.now() });
       done("You're up to date — this phone and the shared book match.");
       return null;
@@ -1512,9 +1645,11 @@ function updateBook(){
       return null;
     }
     var outBook = plan.action === "push" ? local : mergeBooks(local, cloud, plan);
+    if (plan.roster) outBook.roster = plan.roster;
     return bookFetch("/book/put", { baseRev: res.rev, book: outBook }).then(function(pr){
       if (!pr || !pr.ok) { done("The shared book changed while you were updating — nothing was lost. Tap UPDATE again."); return; }
       if (plan.action === "rebase") adoptBook(outBook);
+      else if (plan.rosterPull && plan.roster) { S.roster = plan.roster; save(); }
       saveSyncState({ baseRev: pr.rev, baseIds: roundIds(outBook), lastAt: Date.now() });
       var msg = "Shared — the book is up to date.";
       if (plan.seed) msg = "Your book is now the shared book — Rick's next UPDATE will match it.";
@@ -1543,6 +1678,9 @@ function doRestore(){
   try { o = JSON.parse(document.getElementById("restoreIn").value); } catch (e) {}
   if (!o || typeof o !== "object" || !o.players || typeof o.players !== "object" || !Array.isArray(o.rounds)) {
     msg.style.color = "#b91c1c"; msg.textContent = "That packet doesn't look right — nothing was changed."; return;
+  }
+  if (o.version !== 2) {
+    msg.style.color = "#b91c1c"; msg.textContent = "That packet is from before the names update — nothing was changed. Ask Dan for a fresh packet."; return;
   }
   if (!window.confirm("Replace the whole book on this phone with the pasted packet?")) return;
   S = o; sortRounds(); save(); goHome();
@@ -1665,7 +1803,8 @@ function addName(toBook){
   var inp = document.getElementById("addName");
   var nm = inp.value.trim();
   if (!nm) return;
-  if (S.players[nm] && !toBook) { window.alert(nm + " is already in the book — tap their name above instead of adding a guest."); return; }
+  var existId = pid(nm);
+  if (existId && S.players[existId] && !(S.roster[existId] && S.roster[existId].off) && !toBook) { window.alert(nm + " is already in the book — tap their name above instead of adding a guest."); return; }
   if (setup.order.indexOf(nm) < 0) {
     setup.order.push(nm); setup.cartOf[nm] = setup.sel;
     if (cartCounts()[setup.sel] === 4) toast("4 in Group " + setup.sel);
@@ -1684,12 +1823,14 @@ function setCart(nm, c){
 function selectGroup(c){ setup.sel = c; renderSetup(); }
 function addSetupGroup(){ if (setup.groups < 4) { setup.groups++; setup.sel = setup.groups; renderSetup(); } }
 function setupAvgOf(nm){
-  if (setup.guest[nm] || (setup.inbook[nm] && !S.players[nm])) return null;
+  var id = pid(nm), e = id ? S.players[id] : null;
+  if (setup.guest[nm] || (setup.inbook[nm] && !e)) return null;
   if (setup.avg[nm] != null) return setup.avg[nm];
-  return S.players[nm] ? avgOf(S.players[nm]) : null;
+  return e ? avgOf(e) : null;
 }
 function setupAvgTap(nm){
-  var cur = setup.avg[nm] != null ? String(setup.avg[nm]) : (S.players[nm] ? fmt(avgOf(S.players[nm])) : "");
+  var _id = pid(nm), _e = _id ? S.players[_id] : null;
+  var cur = setup.avg[nm] != null ? String(setup.avg[nm]) : (_e ? fmt(avgOf(_e)) : "");
   var v = window.prompt("Current average for " + nm + " — the chip shows the number the round will use. Type a different one if the group is going by another sheet; blank clears back to the book's:", cur);
   if (v === null) return;
   v = String(v).trim();
@@ -1724,27 +1865,29 @@ function pickerOrder(){
   rounds.forEach(function(r, i){
     var seen = {};
     allPlayers(r).forEach(function(pl){
-      if (seen[pl.name]) return;
-      seen[pl.name] = 1;
-      played[pl.name] = (played[pl.name] || 0) + 1;
-      if (lastSeen[pl.name] === undefined) lastSeen[pl.name] = i;
+      if (seen[pl.id]) return;
+      seen[pl.id] = 1;
+      played[pl.id] = (played[pl.id] || 0) + 1;
+      if (lastSeen[pl.id] === undefined) lastSeen[pl.id] = i;
     });
   });
-  var recent = Object.keys(S.players).filter(function(nm){ return played[nm] > 0; });
+  var byLast = function(a, b){ return pickerByLastName(nm(a), nm(b)); };
+  var live = function(id){ return !(S.roster[id] && S.roster[id].off); };
+  var recent = Object.keys(S.players).filter(function(id){ return played[id] > 0 && live(id); });
   recent.sort(function(a, b){
-    return (played[b] - played[a]) || (lastSeen[a] - lastSeen[b]) || pickerByLastName(a, b);
+    return (played[b] - played[a]) || (lastSeen[a] - lastSeen[b]) || byLast(a, b);
   });
   var top = recent.slice(0, 8), inTop = {};
-  top.forEach(function(nm){ inTop[nm] = 1; });
-  var rest = Object.keys(S.players).filter(function(nm){ return !inTop[nm]; }).sort(pickerByLastName);
-  return top.concat(rest);
+  top.forEach(function(id){ inTop[id] = 1; });
+  var rest = Object.keys(S.players).filter(function(id){ return !inTop[id] && live(id); }).sort(byLast);
+  return top.concat(rest).map(function(id){ return nm(id); });
 }
 function renderSetup(){
   var names = pickerOrder();
   Object.keys(setup.guest).concat(Object.keys(setup.inbook)).forEach(function(nm){ if (names.indexOf(nm) < 0) names.push(nm); });
   document.getElementById("rosterChips").innerHTML = names.map(function(nm){
     var on = setup.order.indexOf(nm) >= 0;
-    var tag = setup.guest[nm] ? '<span class="tag">GUEST</span>' : (setup.inbook[nm] && !S.players[nm] ? '<span class="tag">NEW</span>' : "");
+    var tag = setup.guest[nm] ? '<span class="tag">GUEST</span>' : (setup.inbook[nm] && !(pid(nm) && S.players[pid(nm)]) ? '<span class="tag">NEW</span>' : "");
     var gtag = on ? '<span class="gtag">G' + setup.cartOf[nm] + "</span>" : "";
     return '<span class="chip' + (on ? " on" : "") + '" onclick="togglePlayer(' + q(nm) + ')"><span class="pname">' + esc(nm) + tag + "</span>" + gtag + "</span>";
   }).join("");
@@ -1757,7 +1900,7 @@ function renderSetup(){
     gh += members.map(function(nm){
       var a = setupAvgOf(nm);
       var chip = setup.guest[nm] ? '<span class="avgchip gst">guest</span>'
-        : (setup.inbook[nm] && !S.players[nm] ? '<span class="avgchip none">new — round 1</span>'
+        : (setup.inbook[nm] && !(pid(nm) && S.players[pid(nm)]) ? '<span class="avgchip none">new — round 1</span>'
         : '<span class="avgchip' + (a == null ? " none" : "") + '" onclick="event.stopPropagation(); setupAvgTap(' + q(nm) + ')">' + (a == null ? "avg ?" : "avg " + fmt(a)) + "</span>");
       return '<div class="gname" onclick="event.stopPropagation(); togglePlayer(' + q(nm) + ')"><span class="nm">' + esc(nm) + '</span><span style="display:flex;gap:8px;align-items:center;">' + chip + '<span class="out">POP OUT</span></span></div>';
     }).join("");
@@ -1791,13 +1934,17 @@ function startRound(){
   if (COURSES[ck].nines && ns[0].key === ns[1].key) { msg.textContent = "Pick two different nines."; return; }
   if (!setup.order.length) { msg.textContent = "Pop at least one player into a group."; return; }
   msg.textContent = "";
-  var startRatings = {}, startAvg = {};
+  var startRatings = {}, startAvg = {}, idOf = {};
   var shEl = document.getElementById("setStartHole");
   var startHoleVal = shEl ? parseInt(shEl.value, 10) : (setup.startHole || 1);
   if (startHoleVal !== 10) startHoleVal = 1;
   setup.order.forEach(function(nm){
-    startRatings[nm] = (!setup.guest[nm] && S.players[nm]) ? clone(S.players[nm]) : null;
-    startAvg[nm] = setupAvgOf(nm);
+    var id = pid(nm);
+    if (!id) id = mintPlayer(nm, !!setup.guest[nm]);
+    if (setup.inbook[nm] && S.roster[id].off) { delete S.roster[id].off; S.roster[id].u = Date.now(); delete S.players[id]; }
+    idOf[nm] = id;
+    startRatings[id] = (!setup.guest[nm] && S.players[id]) ? clone(S.players[id]) : null;
+    startAvg[id] = setupAvgOf(nm);
   });
   var carts = [], liveIdx = -1, keepers = [];
   for (var c = 1; c <= 4; c++) {
@@ -1805,7 +1952,7 @@ function startRound(){
     if (!ps.length) continue;
     if (c === setup.liveCart) liveIdx = carts.length;
     carts.push({ players: ps.map(function(nm){
-      return { name: nm, guest: !!setup.guest[nm], scores: nulls18(), np: falses18() };
+      return { id: idOf[nm], guest: !!setup.guest[nm], scores: nulls18(), np: falses18() };
     }), photoFront: null, photoBack: null, confirmed: false });
     keepers.push(keeperFor(c));
   }
@@ -1835,7 +1982,7 @@ function openBoard(){
     if (ct.photoFront || ct.photoBack) chips += "📷 card photo on file · ";
     var liveBtn = !ct.confirmed
       ? '<button class="btn ' + (i === r.liveCart ? "btn-green" : "btn-dark") + '" onclick="openLive(' + i + ')">▶&nbsp; ENTER SCORES LIVE<span class="small">' + (i === r.liveCart ? "Hole by hole, as you play" : "The hole-by-hole screen, with running points") + '</span></button>' : "";
-    return '<div class="slot' + (ct.confirmed ? " in" : "") + '"><div class="who">Group ' + (i + 1) + " — " + ct.players.map(function(pl){ return esc(pl.name); }).join(" &amp; ") + '</div>'
+    return '<div class="slot' + (ct.confirmed ? " in" : "") + '"><div class="who">Group ' + (i + 1) + " — " + ct.players.map(function(pl){ return esc(nm(pl.id)); }).join(" &amp; ") + '</div>'
       + '<div class="how">' + chips + 'Scores land on the confirm grid — live, by photo &amp; tap, by typing, or by packet</div>'
       + '<div class="st">' + st + '</div>'
       + liveBtn
@@ -1853,7 +2000,7 @@ function discardRound(){
 function openCart(i){
   curCart = i;
   var r = S.current, ct = r.carts[i];
-  document.getElementById("cartTitle").textContent = "Group " + (i + 1) + " — " + ct.players.map(function(pl){ return pl.name; }).join(" & ");
+  document.getElementById("cartTitle").textContent = "Group " + (i + 1) + " — " + ct.players.map(function(pl){ return nm(pl.id); }).join(" & ");
   document.getElementById("cartSub").textContent = courseLabel(r) + " · " + prettyDate(r.date);
   var sn = document.getElementById("cartSourceNote");
   if (ct.source === "packet") { sn.style.display = "block"; sn.textContent = "📥 This group came in as a packet from a COD scorecard. Check every cell against the picture, then confirm."; }
@@ -1875,7 +2022,7 @@ function renderCart(){
   var blanks = 0, nps = 0, lines = [];
   ct.players.forEach(function(pl){
     blanks += pBlanks(pl); nps += pNP(pl);
-    lines.push(pl.name + ": gross " + pGross(pl) + " · " + pPoints(pl, roundPars(r)) + " pts");
+    lines.push(nm(pl.id) + ": gross " + pGross(pl) + " · " + pPoints(pl, roundPars(r)) + " pts");
   });
   document.getElementById("cartSummary").textContent = lines.join("   ·   ");
   var btn = document.getElementById("cartConfirmBtn"), hint = document.getElementById("cartConfirmHint");
@@ -1963,7 +2110,7 @@ function maybeRead(which){
   if (!data) return;
   readStart(which);
   fetch(READ_ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ nine: which, players: ct.players.map(function(pl){ return pl.name; }), pars: roundPars(S.current).slice(which * 9, which * 9 + 9), image: data }) })
+    body: JSON.stringify({ nine: which, players: ct.players.map(function(pl){ return nm(pl.id); }), pars: roundPars(S.current).slice(which * 9, which * 9 + 9), image: data }) })
     .then(function(resp){ return resp.json(); })
     .then(function(res){
       if (!res || !res.scores) { readDone(which, false); return; }
@@ -2027,13 +2174,13 @@ function renderLive(){
   var h = liveHole;
   document.getElementById("liveHoleLabel").textContent = "HOLE " + (h + 1);
   document.getElementById("liveHoleLabel").parentNode.className = "livebanner" + (ct.players.every(function(pl){ return !holeEntered(pl, h); }) ? " fresh" : "");
-  document.getElementById("liveGroupLabel").textContent = "Group " + (curCart + 1) + (curCart === r.liveCart ? " ⭐ — this phone's group" : "") + " — " + ct.players.map(function(pl){ return pl.name; }).join(", ");
+  document.getElementById("liveGroupLabel").textContent = "Group " + (curCart + 1) + (curCart === r.liveCart ? " ⭐ — this phone's group" : "") + " — " + ct.players.map(function(pl){ return nm(pl.id); }).join(", ");
   document.getElementById("liveParLabel").textContent = (h < 9 ? r.nines[0].name : r.nines[1].name) + " nine · Par " + pars[h] + " · hole " + (h + 1) + " of 18";
   var boxes = "", mh = -1, names = [];
   var order = playOrder(startIdxOf(r)), pos = order.indexOf(h);
   for (var oi = pos - 1; oi >= 0; oi--) {
     var cand = order[oi];
-    var miss = ct.players.filter(function(pl){ return !holeEntered(pl, cand); }).map(function(pl){ return pl.name; });
+    var miss = ct.players.filter(function(pl){ return !holeEntered(pl, cand); }).map(function(pl){ return nm(pl.id); });
     if (miss.length) { mh = cand; names = miss; break; }
   }
   if (mh >= 0) boxes += '<div class="missbox">⚠ <b>Hole ' + (mh + 1) + ' still needs a score</b> — ' + names.map(esc).join(", ") + '.<button onclick="liveGo(' + mh + ')">GO TO HOLE ' + (mh + 1) + "</button></div>";
@@ -2042,7 +2189,7 @@ function renderLive(){
     boxes += '<div class="turnbox"><b>At the turn — ' + (startIdxOf(r) === 9 ? "IN" : "OUT") + ':</b><br>' + ct.players.map(function(pl){
       var g = 0, p = 0;
       firstNine.forEach(function(k){ if (!pl.np[k] && pl.scores[k] != null) { g += pl.scores[k]; p += ptsFor(pl.scores[k], pars[k]); } });
-      return esc(pl.name) + " — gross " + g + " · " + p + " pts";
+      return esc(nm(pl.id)) + " — gross " + g + " · " + p + " pts";
     }).join("<br>") + "</div>";
   }
   var done = ct.players.every(function(pl){ return pBlanks(pl) === 0; });
@@ -2217,7 +2364,7 @@ function resolvePacketName(pp, pool){
 function cartIndexOfPlayer(r, name){
   for (var i = 0; i < r.carts.length; i++)
     for (var j = 0; j < r.carts[i].players.length; j++)
-      if (r.carts[i].players[j].name === name) return i;
+      if (nm(r.carts[i].players[j].id) === name) return i;
   return -1;
 }
 
@@ -2253,8 +2400,8 @@ function doImport(){
     }
   }
   var pool = [];
-  r.carts.forEach(function(ct){ ct.players.forEach(function(pl){ if (pool.indexOf(pl.name) < 0) pool.push(pl.name); }); });
-  Object.keys(S.players).forEach(function(n){ if (pool.indexOf(n) < 0) pool.push(n); });
+  r.carts.forEach(function(ct){ ct.players.forEach(function(pl){ var n = nm(pl.id); if (pool.indexOf(n) < 0) pool.push(n); }); });
+  Object.keys(S.players).forEach(function(id){ if (S.roster[id] && S.roster[id].off) return; var n = nm(id); if (pool.indexOf(n) < 0) pool.push(n); });
   var anyUnresolved = false;
   pk.players.forEach(function(pp){ pp.resolved = resolvePacketName(pp, pool); if (!pp.resolved) anyUnresolved = true; });
   var target = -1, mixed = false;
@@ -2329,11 +2476,16 @@ function finishImport(){
   var players = pk.players.map(function(pp){
     var isNew = (pk.newNames || []).indexOf(pp.label.toLowerCase()) >= 0;
     var isGuest = (pk.guestNames || []).indexOf(pp.label.toLowerCase()) >= 0;
-    return { name: pp.resolved, guest: isGuest ? true : (isNew ? false : !S.players[pp.resolved]), scores: pp.scores.slice(),
+    var id = pid(pp.resolved);
+    if (!id) id = mintPlayer(pp.resolved, isGuest);
+    if (isNew && S.roster[id].off) { delete S.roster[id].off; S.roster[id].u = Date.now(); delete S.players[id]; }
+    if (isNew && S.roster[id].guest) delete S.roster[id].guest;
+    var guest = isGuest ? true : (isNew ? false : !S.players[id]);
+    return { id: id, guest: guest, scores: pp.scores.slice(),
              np: pp.nps ? pp.nps.slice() : falses18() };
   });
   players.forEach(function(pl){
-    if (!(pl.name in r.startRatings)) r.startRatings[pl.name] = (!pl.guest && S.players[pl.name]) ? clone(S.players[pl.name]) : null;
+    if (!(pl.id in r.startRatings)) r.startRatings[pl.id] = (!pl.guest && S.players[pl.id]) ? clone(S.players[pl.id]) : null;
   });
   var idx;
   if (target >= 0) {
@@ -2362,7 +2514,7 @@ function gridHTML(r, players, editable){
     for (h = 0; h < 9; h++) html += '<td class="par">' + pars[off + h] + "</td>";
     html += '<td class="tt">' + sumA(pars.slice(off, off + 9)) + '</td><td class="tt">—</td></tr>';
     players.forEach(function(pl, pi){
-      html += '<tr><td class="nm">' + esc(pl.name) + "</td>";
+      html += '<tr><td class="nm">' + esc(pl.name != null ? pl.name : nm(pl.id)) + "</td>";
       var g9 = 0, p9 = 0;
       for (h = 0; h < 9; h++) {
         var idx = off + h, g = pl.scores[idx];
@@ -2385,7 +2537,7 @@ function gridHTML(r, players, editable){
 function openPad(pi, hole){
   padT = { pi: pi, hole: hole };
   var r = S.current, pl = r.carts[curCart].players[pi];
-  document.getElementById("padTitle").textContent = pl.name + " — hole " + (hole + 1) + " (par " + roundPars(r)[hole] + ")";
+  document.getElementById("padTitle").textContent = nm(pl.id) + " — hole " + (hole + 1) + " (par " + roundPars(r)[hole] + ")";
   document.getElementById("padModal").classList.add("on");
 }
 function padClose(){ document.getElementById("padModal").classList.remove("on"); }
@@ -2431,7 +2583,7 @@ function sheetHTML(r){
   if (!fmH) st.forEach(function(x){ html += sRow(x, x.place); });
   else {
     ["A", "B"].forEach(function(f){
-      var rows = st.filter(function(x){ return x.place != null && fmH[x.name] === f; });
+      var rows = st.filter(function(x){ return x.place != null && fmH[x.id] === f; });
       if (!rows.length) return;
       html += '<tr><td colspan="5" style="background:#eef2ee; font-weight:800; color:#14532d; text-align:left;">FLIGHT ' + f + "</td></tr>";
       var prev = null, pl2 = 0;
@@ -2451,13 +2603,13 @@ function openMerge(){
   var r = S.current; if (!r) { goHome(); return; }
   document.getElementById("mergeTitle").textContent = "Merge — " + r.courseName + ", " + prettyDate(r.date);
   document.getElementById("mergeSlots").innerHTML = r.carts.map(function(ct, i){
-    return '<div class="slot' + (ct.confirmed ? " in" : "") + '"><div class="who">Group ' + (i + 1) + " — " + ct.players.map(function(pl){ return esc(pl.name); }).join(" &amp; ") + (r.keepers && r.keepers[i] ? ' <span style="color:#5b665e;">· ' + keeperPhrase(r.keepers[i]) + "</span>" : "") + '</div>'
+    return '<div class="slot' + (ct.confirmed ? " in" : "") + '"><div class="who">Group ' + (i + 1) + " — " + ct.players.map(function(pl){ return esc(nm(pl.id)); }).join(" &amp; ") + (r.keepers && r.keepers[i] ? ' <span style="color:#5b665e;">· ' + keeperPhrase(r.keepers[i]) + "</span>" : "") + '</div>'
       + '<div class="st" style="color:' + (ct.confirmed ? "#15803d" : "#92400e") + ';">' + (ct.confirmed ? "✓ IN — confirmed" : "… not confirmed yet — open the group and confirm it") + "</div></div>";
   }).join("");
   var flags = [];
   allPlayers(r).forEach(function(pl){
-    if (pNP(pl) > 0) flags.push(esc(pl.name) + " has " + pNP(pl) + " hole" + (pNP(pl) === 1 ? "" : "s") + " marked not played — no ratings update for " + esc(pl.name) + " this round.");
-    else if (pBlanks(pl) > 0) flags.push(esc(pl.name) + " still has empty cells.");
+    if (pNP(pl) > 0) flags.push(esc(nm(pl.id)) + " has " + pNP(pl) + " hole" + (pNP(pl) === 1 ? "" : "s") + " marked not played — no ratings update for " + esc(nm(pl.id)) + " this round.");
+    else if (pBlanks(pl) > 0) flags.push(esc(nm(pl.id)) + " still has empty cells.");
   });
   document.getElementById("mergeFlags").innerHTML = flags.length ? '<div class="flagbox"><h3>⚠ Before you finish</h3>' + flags.map(function(f){ return "<p>• " + f + "</p>"; }).join("") + "</div>" : "";
   document.getElementById("mergeSheet").innerHTML = sheetHTML(r);
@@ -2492,7 +2644,7 @@ function openApply(){
   st.forEach(function(x){
     if (x.guest) { notes.push(esc(x.name) + " played as a guest — " + x.points + " points, no rating, nothing to update."); return; }
     if (!x.complete) { notes.push(esc(x.name) + " didn't complete 18 holes — no ratings update."); return; }
-    var e = S.players[x.name];
+    var e = S.players[x.id];
     if (e) {
       var ne = updatedEntry(e, x.points);
       rows += "<tr><td><b>" + esc(x.name) + "</b></td><td class='r'>" + fmt(avgOf(e)) + " <span style='color:#77837a;'>(" + e.rounds + " rds)</span></td><td class='r'>" + x.points + "</td><td class='r'><b>" + fmt(avgOf(ne)) + "</b> <span style='color:#77837a;'>(" + ne.rounds + " rds)</span></td></tr>";
@@ -2510,8 +2662,8 @@ function doApply(){
   r.preBook = clone(S.players);            // the snapshot that makes UNDO exact
   st.forEach(function(x){
     if (x.guest || !x.complete) return;
-    var e = S.players[x.name];
-    S.players[x.name] = e ? updatedEntry(e, x.points) : { total: x.points, rounds: 1 };
+    var e = S.players[x.id];
+    S.players[x.id] = e ? updatedEntry(e, x.points) : { total: x.points, rounds: 1 };
   });
   S.lastAppliedId = r.id;
   archiveCurrent(true);
@@ -2576,7 +2728,7 @@ function drawSheet(r){
     players.forEach(function(pl){
       var g9 = 0, p9 = 0;
       x.fillStyle = "#1c2420"; x.font = "700 17px -apple-system, Arial, sans-serif";
-      x.fillText(pl.name, M + 8, y + 23);
+      x.fillText(nm(pl.id), M + 8, y + 23);
       x.textAlign = "center"; x.font = "500 18px -apple-system, Arial, sans-serif";
       for (h = 0; h < 9; h++) {
         var idx = off + h, g = pl.scores[idx];
@@ -2603,7 +2755,7 @@ function drawSheet(r){
     var vsTxt = sx.vs == null ? "no rating" : (sx.vs >= 0 ? "+" : "−") + fmt(Math.abs(sx.vs));
     var mv = "";
     if (r.applied && r.postBook) {
-      var _pb = r.startRatings[sx.name], _ab = r.postBook[sx.name];
+      var _pb = r.startRatings[sx.id], _ab = r.postBook[sx.id];
       if (_pb && _ab && sx.complete) mv = " · avg " + fmt(avgOf(_pb)) + " → " + fmt(avgOf(_ab)) + " (" + signed(avgOf(_ab) - avgOf(_pb)) + ")";
       else if (!_pb && _ab && !sx.guest && sx.complete) mv = " · avg new: " + fmt(avgOf(_ab));
     }
@@ -2614,7 +2766,7 @@ function drawSheet(r){
   if (!fmS) st.forEach(function(sx){ placeRow(sx, placeLabel(sx)); });
   else {
     ["A", "B"].forEach(function(f){
-      var rows = st.filter(function(sx){ return sx.place != null && fmS[sx.name] === f; });
+      var rows = st.filter(function(sx){ return sx.place != null && fmS[sx.id] === f; });
       if (!rows.length) return;
       flightHead("FLIGHT " + f);
       var prev = null, pl2 = 0;
@@ -2811,10 +2963,10 @@ function buildSetupPacket(r, ci){
     "Course: " + r.courseName + " (" + r.courseKey + ") - Nines: " + r.nines[0].key + "/" + r.nines[1].key + " - " + prettyDate(r.date) + (r.startHole === 10 ? " - Start: 10" : ""),
     "Group: " + (ci + 1)];
   ct.players.forEach(function(pl){
-    var start = r.startRatings[pl.name];
-    if (pl.guest) lines.push(pl.name + ": guest");
-    else if (!start) lines.push(pl.name + ": new");
-    else lines.push(pl.name + ": avg " + fmt(avgOf(start)));
+    var start = r.startRatings[pl.id];
+    if (pl.guest) lines.push(nm(pl.id) + ": guest");
+    else if (!start) lines.push(nm(pl.id) + ": new");
+    else lines.push(nm(pl.id) + ": avg " + fmt(avgOf(start)));
   });
   return lines.join("\n");
 }
@@ -2951,10 +3103,11 @@ function kbuildNinesChanged(){
   document.getElementById("kbParInfo").textContent = ns[0].name + " (par " + sumA(ns[0].pars) + ") then " + ns[1].name + " (par " + sumA(ns[1].pars) + ") — total par " + (sumA(ns[0].pars) + sumA(ns[1].pars)) + ".";
 }
 function kbPool(){
-  var names = Object.keys(S.players);
+  var names = Object.keys(S.players).filter(function(id){ return !(S.roster[id] && S.roster[id].off); }).map(function(id){ return nm(id); });
   Object.keys(KAVGS).forEach(function(n){ if (names.indexOf(n) < 0) names.push(n); });
   return names.sort(function(a, b){
-    var ra = S.players[a] ? S.players[a].rounds : 0, rb = S.players[b] ? S.players[b].rounds : 0;
+    var ia = pid(a), ib = pid(b);
+    var ra = ia && S.players[ia] ? S.players[ia].rounds : 0, rb = ib && S.players[ib] ? S.players[ib].rounds : 0;
     return (rb - ra) || (a < b ? -1 : 1);
   });
 }
@@ -2964,7 +3117,8 @@ function kbToggle(nm){
   else {
     kb.picked.push(nm);
     if (kb.picked.length === 4) toast("4 in the group");
-    if (kb.avg[nm] == null) kb.avg[nm] = (S.players[nm] && S.players[nm].rounds) ? fmt(avgOf(S.players[nm])) : (KAVGS[nm] != null ? fmt(KAVGS[nm]) : "");
+    var _kid = pid(nm), _ke = _kid ? S.players[_kid] : null;
+    if (kb.avg[nm] == null) kb.avg[nm] = (_ke && _ke.rounds) ? fmt(avgOf(_ke)) : (KAVGS[nm] != null ? fmt(KAVGS[nm]) : "");
   }
   renderKBuild();
 }
@@ -2980,7 +3134,7 @@ function kbuildAdd(toBook){
 function renderKBuild(){
   document.getElementById("kbChips").innerHTML = kbPool().map(function(nm){
     var on = kb.picked.indexOf(nm) >= 0;
-    var tag = kb.guest[nm] ? '<span class="tag">GUEST</span>' : (kb.isNew[nm] && !S.players[nm] ? '<span class="tag">NEW</span>' : "");
+    var tag = kb.guest[nm] ? '<span class="tag">GUEST</span>' : (kb.isNew[nm] && !(pid(nm) && S.players[pid(nm)]) ? '<span class="tag">NEW</span>' : "");
     return '<span class="chip' + (on ? " on" : "") + '" onclick="kbToggle(' + q(nm) + ')">' + esc(nm) + tag + "</span>";
   }).join("");
   document.getElementById("kbPlayers").innerHTML = kb.picked.map(function(nm){
@@ -3123,7 +3277,7 @@ function stepRowHTML(pl, pi, pars, h, pre, runExtra, extra){
       ? '<span class="' + scls + '">' + pl.scores[h] + '</span><span class="scp">' + pts + (pts === 1 ? " pt" : " pts") + " on this hole · par " + par + "</span>"
       : '<span class="sc dim">Par ' + par + '</span><span class="scp">tap here for par</span>';
   var clr = (entered || pl.np[h]) ? '<button class="rowclr" onclick="' + pre + 'Clear(' + pi + ')" title="Clear this hole">✕</button>' : "";
-  return '<div class="scorerow"><div class="who"><span class="nm">' + esc(pl.name) + '</span><span class="run">gross ' + pGross(pl) + " · " + pPoints(pl, pars) + ' pts so far' + (runExtra || "") + "</span>" + clr + '</div>'
+  return '<div class="scorerow"><div class="who"><span class="nm">' + esc(pl.name != null ? pl.name : nm(pl.id)) + '</span><span class="run">gross ' + pGross(pl) + " · " + pPoints(pl, pars) + ' pts so far' + (runExtra || "") + "</span>" + clr + '</div>'
     + '<div class="stepper"><button class="stepbtn minus" onclick="' + pre + 'Step(' + pi + ',-1)">−</button>'
     + '<button class="stepmid" onclick="' + pre + 'Set(' + pi + "," + par + ')">' + center + "</button>"
     + '<button class="stepbtn plus" onclick="' + pre + 'Step(' + pi + ',1)">+</button></div>'
@@ -3176,8 +3330,8 @@ function openKFinish(){ if (!K) { show("v-keeper"); return; } renderKFinish(); s
 function liveStandHTML(players, pars, startAvg){
   var rows = players.map(function(pl){
     var pts = pPoints(pl, pars);
-    var sa = startAvg ? startAvg[pl.name] : null;
-    return { name: pl.name, points: pts, vs: sa != null ? pts - sa : null };
+    var sa = startAvg ? startAvg[pl.id] : null;
+    return { name: nm(pl.id), points: pts, vs: sa != null ? pts - sa : null };
   }).sort(function(a, b){
     var av = a.vs == null ? -1e9 : a.vs, bv = b.vs == null ? -1e9 : b.vs;
     return (bv - av) || (b.points - a.points);
@@ -3273,8 +3427,8 @@ function simulateGroupPacket(){
   if (!PRACTICE || !S.current) return;
   var r = S.current, pars = roundPars(r);
   var inRound = {};
-  allPlayers(r).forEach(function(pl){ inRound[pl.name] = 1; });
-  var pool = Object.keys(S.players).filter(function(n){ return !inRound[n]; });
+  allPlayers(r).forEach(function(pl){ inRound[nm(pl.id)] = 1; });
+  var pool = Object.keys(S.players).filter(function(id){ return !(S.roster[id] && S.roster[id].off); }).map(function(id){ return nm(id); }).filter(function(n){ return !inRound[n]; });
   var msg = document.getElementById("impMsg");
   if (pool.length < 2) { msg.style.color = "#b91c1c"; msg.textContent = "No spare book players left to invent a group from."; return; }
   pool = pool.sort(function(){ return Math.random() - 0.5; }).slice(0, 3);
@@ -3304,23 +3458,23 @@ function setupFlightsToggle(on){ if (typeof setup !== "undefined" && setup) setu
    in the book, then name. Top half A (the extra man when odd), rest B. */
 function flightMap(r){
   if (!r || !r.flights || !r.startRatings) return null;
-  var ranked = allPlayers(r).filter(function(pl){ return r.startRatings[pl.name]; });
+  var ranked = allPlayers(r).filter(function(pl){ return r.startRatings[pl.id]; });
   if (ranked.length < 2) return null;
   ranked.sort(function(a, b){
-    var aa = avgOf(r.startRatings[a.name]), bb = avgOf(r.startRatings[b.name]);
+    var aa = avgOf(r.startRatings[a.id]), bb = avgOf(r.startRatings[b.id]);
     if (bb !== aa) return bb - aa;
-    var ra = r.startRatings[a.name].rounds || 0, rb = r.startRatings[b.name].rounds || 0;
+    var ra = r.startRatings[a.id].rounds || 0, rb = r.startRatings[b.id].rounds || 0;
     if (rb !== ra) return rb - ra;
-    return a.name < b.name ? -1 : 1;
+    return nm(a.id) < nm(b.id) ? -1 : 1;
   });
   var half = Math.ceil(ranked.length / 2), map = {};
-  ranked.forEach(function(pl, i){ map[pl.name] = i < half ? "A" : "B"; });
+  ranked.forEach(function(pl, i){ map[pl.id] = i < half ? "A" : "B"; });
   return map;
 }
 function finalsRows(r){
   return standings(r).map(function(x){
     var before = x.startAvg, after = null, delta = null;
-    if (r.applied && r.postBook && r.postBook[x.name]) after = avgOf(r.postBook[x.name]);
+    if (r.applied && r.postBook && r.postBook[x.id]) after = avgOf(r.postBook[x.id]);
     if (!x.complete) after = before;
     if (before != null && after != null && x.complete) delta = after - before;
     return { x: x, before: before, after: after, delta: delta };
@@ -3353,7 +3507,7 @@ function finalsHTML(r){
   }
   var rows = finalsRows(r);
   ["A", "B"].forEach(function(f){
-    var fr2 = rows.filter(function(fr){ return fr.x.place != null && fm[fr.x.name] === f; });
+    var fr2 = rows.filter(function(fr){ return fr.x.place != null && fm[fr.x.id] === f; });
     if (!fr2.length) return;
     html += '<p style="font-weight:800; font-size:15px; color:#14532d; margin:12px 0 2px;">FLIGHT ' + f + "</p>" + TBL;
     var prev = null, pl2 = 0;
@@ -3427,8 +3581,8 @@ function deleteRound(){
 /* ---------- live-view extras + view wraps (v3.0) ---------- */
 function liveVsText(pl, pars){
   var r = S.current;
-  if (!r || !r.startAvg || r.startAvg[pl.name] == null) return "";
-  return " · " + signed(pPoints(pl, pars) - r.startAvg[pl.name]) + " vs avg";
+  if (!r || !r.startAvg || r.startAvg[pl.id] == null) return "";
+  return " · " + signed(pPoints(pl, pars) - r.startAvg[pl.id]) + " vs avg";
 }
 var _renderHomeV3 = renderHome;
 renderHome = function(){
@@ -3517,7 +3671,7 @@ function noticeGroups(){
       var r = S.current, ord = playOrder(startIdxOf(r));
       (r.carts || []).forEach(function(ct, ci){
         if (!ct || !ct.liveUsed || ct.confirmed || !ct.players || !ct.players.length) return;
-        out.push({ fp: "C" + ci + "|" + (r.id || "") + "|" + ct.players.map(function(p){ return p.name; }).join("|") + "|" + (r.startHole || 1),
+        out.push({ fp: "C" + ci + "|" + (r.id || "") + "|" + ct.players.map(function(p){ return p.id; }).join("|") + "|" + (r.startHole || 1),
                    players: ct.players, order: ord });
       });
     }
