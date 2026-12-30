@@ -844,6 +844,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
    (tap in / tap out, the quiet note and auto-hop at 4).
    DIRECTIONS "Starting a round" updated in the same ship, per
    house rule.
+   v5.8 (Dec 30, 2026): UNCLAIMED SKINS DIE UNRECORDED (Rick's
+   rule, settled before the first live Skins round at
+   Meadowlands): skins still unclaimed after the 18th under
+   carryover are simply gone — the count is no longer shown
+   on the sheet, in the text, or on the sheet image. The live
+   "riding on the next hole" note stays; that's the stake on
+   a hole still to be played, not a tally of dead skins.
    v5.7 (Dec 29, 2026): SKINS TOTALS, ONE MAN PER ROW (Dan's
    ask on the v5.6 sheet): the totals no longer run together
    on one " · "-joined line — each contest (All players, each
@@ -958,7 +965,7 @@ var SEED = [
 var SEED_NOTE = "Seeded from Rick's book — verified Nov 14, 2026";
 var LSKEY = "pointscard.v1";
 var LSPKEY = "pointscard.practice";   // v2.0: the practice sandbox lives under its own key
-var APP_VERSION = "v5.7";             // shown bold in the header banner and in the footer — bump this one line per release
+var APP_VERSION = "v5.8";             // shown bold in the header banner and in the footer — bump this one line per release
 var PRACTICE = false;                  // v2.0: true only while the practice copy is loaded
 var realS = null;                      // v2.0: the real book, held aside during practice
 var LS = (typeof localStorage !== "undefined") ? localStorage : null;
@@ -2858,7 +2865,7 @@ function drawSheet(r){
     function skLine(label, c){
       var ids = Object.keys(c.totals); if (!ids.length) return;
       ids.sort(function(a, b){ return (c.totals[b] - c.totals[a]) || nm(a).localeCompare(nm(b)); });
-      x.fillText(label + ": " + ids.map(function(id){ return skinTag(id) + " " + c.totals[id]; }).join(" · ") + (c.unclaimed ? " (" + c.unclaimed + " unclaimed)" : ""), M + 8, y + 22); y += 32;
+      x.fillText(label + ": " + ids.map(function(id){ return skinTag(id) + " " + c.totals[id]; }).join(" · "), M + 8, y + 22); y += 32;
     }
     skLine("All", skC.all);
     if (skC.groups.length > 1) skC.groups.forEach(function(g, i){ skLine("Group " + (i + 1), g); });
@@ -3595,7 +3602,7 @@ function skinsTextLines(r){
   function fmtC(c){
     var ids = Object.keys(c.totals); if (!ids.length) return null;
     ids.sort(function(a, b){ return (c.totals[b] - c.totals[a]) || nm(a).localeCompare(nm(b)); });
-    return ids.map(function(id){ return nm(id) + " " + c.totals[id]; }).join(" · ") + (c.unclaimed ? " (" + c.unclaimed + " unclaimed)" : "");
+    return ids.map(function(id){ return nm(id) + " " + c.totals[id]; }).join(" · ");
   }
   var out = [], a = fmtC(sk.all);
   if (a) out.push("Skins — all: " + a);
@@ -3610,7 +3617,6 @@ function skinsHTML(r){
     var h = '<p style="font-weight:800; font-size:15px; color:#14532d; margin:10px 0 2px;">' + label.toUpperCase() + '</p><table class="stand">';
     ids.forEach(function(id){ h += "<tr><td><b>" + esc(nm(id)) + "</b></td><td class='r'>" + c.totals[id] + "</td></tr>"; });
     h += "</table>";
-    if (c.unclaimed) h += '<p style="font-size:13px;color:#77837a;margin-top:4px;">' + c.unclaimed + ' unclaimed</p>';
     return h;
   }
   var html = '<h2 style="font-size:19px;margin:16px 0 6px;">🏌️ Skins' + (r.carryover ? ' — with carryovers' : '') + '</h2>';
